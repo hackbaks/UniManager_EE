@@ -41,6 +41,9 @@ public class ConfigurationSystem {
     public static final String SEUIL_VALIDATION = "seuil.validation";
     public static final String SEUIL_REDOUBLEMENT = "seuil.redoublement";
     public static final String CREDITS_DETTE_PCT = "dette.credits.pct";
+    public static final String URL_APPLICATION = "application.url";
+    public static final String LOGIN_MAX_ECHECS = "login.max.echecs";
+    public static final String LOGIN_VERROUILLAGE_MIN = "login.verrouillage.minutes";
     public static final String DEVISE = "devise";
     public static final String UNIVERSITE = "universite.nom";
     public static final String MAIL_EXPEDITEUR = "mail.expediteur";
@@ -87,6 +90,9 @@ public class ConfigurationSystem {
         d.put(SEUIL_VALIDATION, "10");
         d.put(SEUIL_REDOUBLEMENT, "8");
         d.put(CREDITS_DETTE_PCT, "75");
+        d.put(URL_APPLICATION, "http://localhost:8080/unimanager");
+        d.put(LOGIN_MAX_ECHECS, "5");
+        d.put(LOGIN_VERROUILLAGE_MIN, "15");
         d.put(DEVISE, "FCFA");
         d.put(UNIVERSITE, "UniManager University");
         d.put(MAIL_EXPEDITEUR, "no-reply@unimanager.local");
@@ -127,6 +133,20 @@ public class ConfigurationSystem {
                 decimal(CREDITS_DETTE_PCT).intValue());
     }
 
+    /** URL publique de l'application (liens des emails) : fixée par l'administrateur, jamais déduite d'une requête. */
+    public String urlApplication() {
+        String u = parametres.get(URL_APPLICATION);
+        return u.endsWith("/") ? u.substring(0, u.length() - 1) : u;
+    }
+
+    public int maxEchecsConnexion() {
+        return Math.max(1, decimal(LOGIN_MAX_ECHECS).intValue());
+    }
+
+    public int dureeVerrouillageMinutes() {
+        return Math.max(1, decimal(LOGIN_VERROUILLAGE_MIN).intValue());
+    }
+
     public String devise() {
         return parametres.get(DEVISE);
     }
@@ -153,7 +173,8 @@ public class ConfigurationSystem {
             throw new BusinessException("L'année académique doit avoir la forme 2025-2026");
         }
         if (FRAIS_INSCRIPTION.equals(cle) || FRAIS_SCOLARITE.equals(cle) || SEUIL_VALIDATION.equals(cle)
-                || SEUIL_REDOUBLEMENT.equals(cle) || CREDITS_DETTE_PCT.equals(cle)) {
+                || SEUIL_REDOUBLEMENT.equals(cle) || CREDITS_DETTE_PCT.equals(cle)
+                || LOGIN_MAX_ECHECS.equals(cle) || LOGIN_VERROUILLAGE_MIN.equals(cle)) {
             try {
                 if (new BigDecimal(v).signum() < 0) throw new NumberFormatException();
             } catch (NumberFormatException e) {

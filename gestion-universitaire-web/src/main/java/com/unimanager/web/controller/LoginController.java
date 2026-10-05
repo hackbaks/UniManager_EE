@@ -26,6 +26,8 @@ public class LoginController extends BaseController {
             return;
         }
         req.setAttribute("erreur", req.getParameter("error") != null);
+        req.setAttribute("verrou", param(req, "locked"));
+        req.setAttribute("reinitialise", req.getParameter("reset") != null);
         view(req, resp, "login", "Connexion");
     }
 
@@ -35,6 +37,11 @@ public class LoginController extends BaseController {
         String motDePasse = req.getParameter("motDePasse");
         if (login == null || motDePasse == null || motDePasse.isEmpty()) {
             redirect(req, resp, "/login?error=1");
+            return;
+        }
+        long minutes = authService.minutesVerrouillage(login);
+        if (minutes > 0) {
+            redirect(req, resp, "/login?locked=" + minutes);
             return;
         }
         // nouvelle session à chaque connexion (anti fixation de session)
@@ -47,7 +54,8 @@ public class LoginController extends BaseController {
             req.login(login, motDePasse);
         } catch (ServletException e) {
             authService.enregistrerEchec(login);
-            redirect(req, resp, "/login?error=1");
+            long restant = authService.minutesVerrouillage(login);
+            redirect(req, resp, restant > 0 ? "/login?locked=" + restant : "/login?error=1");
             return;
         }
         Utilisateur u = authService.enregistrerConnexion(login);

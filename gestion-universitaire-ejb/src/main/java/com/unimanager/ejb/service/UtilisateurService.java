@@ -52,6 +52,7 @@ public class UtilisateurService {
 
     public Utilisateur creer(UtilisateurForm form) {
         ValidationUtil.check(form);
+        Passwords.verifierPolitique(form.getMotDePasse());
         if (utilisateurDao.existsByLogin(form.getLogin())) {
             throw new BusinessException("Le login '" + form.getLogin() + "' existe déjà");
         }
@@ -82,6 +83,38 @@ public class UtilisateurService {
         }
         audit.logChange("ROLES_MODIFIES", "Utilisateur", u.getId(), "Modification des rôles de " + u.getLogin(), avant, u.getRolesLibelle());
         return u;
+    }
+
+    /** Modifie le nom et l'email d'un compte (le profil enseignant lié est mis à jour). */
+    public Utilisateur modifier(Long id, String nomComplet, String email) {
+        Utilisateur u = utilisateurDao.require(id);
+        UtilisateurForm check = new UtilisateurForm();
+        check.setLogin(u.getLogin());
+        check.setNomComplet(nomComplet);
+        check.setEmail(email);
+        check.setMotDePasse("Valide123");
+        check.setRoles(new HashSet<>(Set.of(Roles.ETUDIANT)));
+        ValidationUtil.check(check);
+        String avant = u.getNomComplet() + " / " + u.getEmail();
+        u.setNomComplet(nomComplet.trim());
+        u.setEmail(email.trim());
+        enseignantDao.findByLogin(u.getLogin()).ifPresent(e -> {
+            e.setNomComplet(u.getNomComplet());
+            e.setEmail(u.getEmail());
+        });
+        audit.logChange("UTILISATEUR_MODIFIE", "Utilisateur", u.getId(), "Modification du compte " + u.getLogin(),
+                avant, u.getNomComplet() + " / " + u.getEmail());
+        return u;
+    }
+
+    /** Lève le verrouillage consécutif à des échecs de connexion. */
+    public void deverrouiller(Long id) {
+        Utilisateur u = utilisateurDao.require(id);
+        boolean etait = u.isVerrouille();
+        u.setVerrouilleJusqua(null);
+        u.setTentativesEchec(0);
+        audit.logChange("COMPTE_DEVERROUILLE", "Utilisateur", u.getId(), "Déverrouillage du compte " + u.getLogin(),
+                etait ? "verrouillé" : "non verrouillé", "déverrouillé");
     }
 
     public void activer(Long id, boolean actif) {

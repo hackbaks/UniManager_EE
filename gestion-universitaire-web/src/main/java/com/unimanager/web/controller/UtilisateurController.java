@@ -23,6 +23,10 @@ public class UtilisateurController extends BaseController {
     @Override
     protected void doGet(HttpServletRequest req, HttpServletResponse resp) throws ServletException, IOException {
         req.setAttribute("utilisateurs", service.lister());
+        Long edit = longParam(req, "edit");
+        if (edit != null) {
+            req.setAttribute("edition", service.lister().stream().filter(u -> u.getId().equals(edit)).findFirst().orElse(null));
+        }
         req.setAttribute("roles", service.roles());
         view(req, resp, "admin/utilisateurs", "Utilisateurs et rôles");
     }
@@ -52,6 +56,14 @@ public class UtilisateurController extends BaseController {
                 Long id = longParam(req, "id");
                 boolean actif = Boolean.parseBoolean(req.getParameter("actif"));
                 attempt(req, actif ? "Compte activé" : "Compte désactivé", () -> service.activer(id, actif));
+            }
+            case "modifier" -> {
+                Long id = longParam(req, "id");
+                attempt(req, "Compte modifié", () -> service.modifier(id, param(req, "nomComplet"), param(req, "email")));
+            }
+            case "deverrouiller" -> {
+                Long id = longParam(req, "id");
+                attempt(req, "Compte déverrouillé", () -> service.deverrouiller(id));
             }
             case "reset" -> {
                 Long id = longParam(req, "id");

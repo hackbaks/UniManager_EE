@@ -18,6 +18,18 @@
     <button type="submit">Créer</button>
   </form>
 </div>
+<c:if test="${not empty edition}">
+  <div class="card">
+    <h2>Modifier le compte <c:out value="${edition.login}"/></h2>
+    <form method="post" action="${ctx}/admin/utilisateurs" class="form-row">
+      <input type="hidden" name="_csrf" value="${csrfToken}"><input type="hidden" name="action" value="modifier"><input type="hidden" name="id" value="${edition.id}">
+      <label>Nom complet <input name="nomComplet" required value="<c:out value='${edition.nomComplet}'/>"></label>
+      <label>Email <input type="email" name="email" required value="<c:out value='${edition.email}'/>"></label>
+      <button type="submit">Enregistrer</button>
+      <a class="btn secondary" href="${ctx}/admin/utilisateurs">Annuler</a>
+    </form>
+  </div>
+</c:if>
 <div class="card">
   <h2>Utilisateurs (${fn:length(utilisateurs)})</h2>
   <table>
@@ -38,7 +50,8 @@
             <button class="small secondary" type="submit">Enregistrer</button>
           </form>
         </td>
-        <td><span class="badge ${x.actif ? 'ok' : 'ko'}">${x.actif ? 'Actif' : 'Désactivé'}</span></td>
+        <td><span class="badge ${x.actif ? 'ok' : 'ko'}">${x.actif ? 'Actif' : 'Désactivé'}</span>
+          <c:if test="${x.verrouille}"><span class="badge ko">Verrouillé</span></c:if></td>
         <td>${u:datetime(x.derniereConnexion)}</td>
         <td>
           <form method="post" action="${ctx}/admin/utilisateurs" class="inline">
@@ -48,6 +61,13 @@
             <input type="hidden" name="actif" value="${not x.actif}">
             <button class="small secondary" type="submit">${x.actif ? 'Désactiver' : 'Activer'}</button>
           </form>
+          <a class="btn small secondary" href="${ctx}/admin/utilisateurs?edit=${x.id}">Modifier</a>
+          <c:if test="${x.verrouille}">
+            <form method="post" action="${ctx}/admin/utilisateurs" class="inline">
+              <input type="hidden" name="_csrf" value="${csrfToken}"><input type="hidden" name="action" value="deverrouiller"><input type="hidden" name="id" value="${x.id}">
+              <button class="small" type="submit">Déverrouiller</button>
+            </form>
+          </c:if>
           <form method="post" action="${ctx}/admin/utilisateurs" class="inline" onsubmit="return confirm('Réinitialiser le mot de passe ?')">
             <input type="hidden" name="_csrf" value="${csrfToken}">
             <input type="hidden" name="action" value="reset">

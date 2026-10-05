@@ -37,10 +37,12 @@ data-source add --name=UniManagerDS \
 
 # --- 3. Sécurité Elytron : jdbc-realm + mots de passe BCrypt ------------------
 # Colonne utilisateur.mot_de_passe = hash BCrypt "$2a$12$..." (format modular-crypt).
+# Un compte verrouillé (échecs répétés) est refusé ici aussi : le contrôle ne peut pas être contourné via j_security_check.
+# (LOCALTIMESTAMP : suppose que la JVM et la session PostgreSQL partagent le même fuseau horaire.)
 # Les rôles viennent de role / utilisateur_role et sont exposés comme attribut "Roles".
 /subsystem=elytron/jdbc-realm=UniManagerRealm:add( \
     principal-query=[ \
-      {sql="SELECT mot_de_passe FROM utilisateur WHERE login = ? AND actif = true", data-source=UniManagerDS, \
+      {sql="SELECT mot_de_passe FROM utilisateur WHERE login = ? AND actif = true AND (verrouille_jusqua IS NULL OR verrouille_jusqua < LOCALTIMESTAMP)", data-source=UniManagerDS, \
        modular-crypt-mapper={password-index=1}}, \
       {sql="SELECT r.code FROM role r JOIN utilisateur_role ur ON ur.role_id = r.id JOIN utilisateur u ON u.id = ur.utilisateur_id WHERE u.login = ?", \
        data-source=UniManagerDS, attribute-mapping=[{index=1, to=Roles}]} \

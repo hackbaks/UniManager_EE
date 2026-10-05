@@ -40,6 +40,10 @@ public class NoteService {
     @Inject
     private AuditService audit;
     @Inject
+    private UtilisateurDao utilisateurDao;
+    @Inject
+    private NotificationInterneService internes;
+    @Inject
     private IdentiteService identite;
 
     @RolesAllowed(Roles.ENSEIGNANT)
@@ -155,6 +159,13 @@ public class NoteService {
             }
         }
         audit.log("NOTES_VALIDEES", "Matiere", matiereId, matiere.getCode() + " " + s.getLibelle() + " : " + n + " note(s) validée(s)");
+        if (n > 0) {
+            for (Utilisateur d : utilisateurDao.findByRole(Roles.DIRECTEUR)) {
+                internes.creer(d.getLogin(), "Notes validées : " + matiere.getCode(),
+                        identite.login() + " a validé " + n + " note(s) de " + matiere.getCode() + " — " + matiere.getIntitule()
+                                + " (" + matiere.getUe().getClasse().getCode() + ", " + s.getLibelle().toLowerCase() + ").");
+            }
+        }
         return n;
     }
 

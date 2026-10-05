@@ -29,6 +29,35 @@ public final class Passwords {
         }
     }
 
+    /** Politique : 8 à 72 caractères, au moins une lettre et un chiffre. @throws BusinessException sinon */
+    public static void verifierPolitique(String mdp) {
+        if (mdp == null || mdp.length() < 8 || mdp.length() > 72) {
+            throw new com.unimanager.ejb.exception.BusinessException("Le mot de passe doit contenir entre 8 et 72 caractères");
+        }
+        boolean lettre = mdp.chars().anyMatch(Character::isLetter);
+        boolean chiffre = mdp.chars().anyMatch(Character::isDigit);
+        if (!lettre || !chiffre) {
+            throw new com.unimanager.ejb.exception.BusinessException("Le mot de passe doit contenir au moins une lettre et un chiffre");
+        }
+    }
+
+    /** Jeton aléatoire (256 bits) pour les liens de réinitialisation. */
+    public static String generateToken() {
+        byte[] b = new byte[32];
+        RANDOM.nextBytes(b);
+        return java.util.Base64.getUrlEncoder().withoutPadding().encodeToString(b);
+    }
+
+    /** Empreinte SHA-256 hexadécimale (le jeton en clair n'est jamais stocké). */
+    public static String sha256(String s) {
+        try {
+            return java.util.HexFormat.of().formatHex(
+                    java.security.MessageDigest.getInstance("SHA-256").digest(s.getBytes(java.nio.charset.StandardCharsets.UTF_8)));
+        } catch (java.security.NoSuchAlgorithmException e) {
+            throw new IllegalStateException(e);
+        }
+    }
+
     /** Mot de passe temporaire aléatoire (sans caractères ambigus). */
     public static String generateTemporary() {
         StringBuilder sb = new StringBuilder(12);

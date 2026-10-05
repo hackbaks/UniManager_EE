@@ -19,6 +19,16 @@ public class UtilisateurDao extends AbstractDao<Utilisateur> {
                 .setParameter("l", login).getResultList());
     }
 
+    public Optional<Utilisateur> findByEmail(String email) {
+        return first(em.createQuery("SELECT u FROM Utilisateur u WHERE LOWER(u.email) = :e ORDER BY u.id", Utilisateur.class)
+                .setParameter("e", email.toLowerCase()).setMaxResults(1).getResultList());
+    }
+
+    public List<Utilisateur> findByRole(String code) {
+        return em.createQuery("SELECT u FROM Utilisateur u JOIN u.roles r WHERE r.code = :c AND u.actif = true", Utilisateur.class)
+                .setParameter("c", code).getResultList();
+    }
+
     public boolean existsByLogin(String login) {
         return em.createQuery("SELECT COUNT(u) FROM Utilisateur u WHERE u.login = :l", Long.class)
                 .setParameter("l", login).getSingleResult() > 0;

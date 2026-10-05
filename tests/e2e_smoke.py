@@ -375,6 +375,85 @@ s, t, _ = Client().req("GET", "/admin/utilisateurs"); check("anonyme : formulair
 s, _, _ = admin.req("POST", "/admin/utilisateurs", {"action": "activer"}); check("POST sans CSRF refusé", s == 403, s)
 s, _, _ = scol.req("GET", "/directeur/referentiel"); check("scolarité interdite sur /directeur (403)", s == 403, s)
 
+# ============ 12b. Sécurité des comptes : verrouillage, mot de passe oublié, politique ==========
+s, _ = admin.post("/admin/utilisateurs", {"action": "creer", "login": "lock" + SUF, "nomComplet": "Test Verrou", "email": "lock@test.local", "motDePasse": "Verrou123", "roles": ["COMPTABLE"]})
+s, _ = admin.post("/admin/utilisateurs", {"action": "creer", "login": "faible" + SUF, "nomComplet": "Test Faible", "email": "faible@test.local", "motDePasse": "motdepassesansdigit", "roles": ["COMPTABLE"]})
+fl = flash(admin, "/admin/utilisateurs"); check("politique de mot de passe : sans chiffre refusé", fl and fl[0] == "error" and "chiffre" in fl[1], fl)
+for i in range(5):
+    s, _, h = Client().req("POST", "/login", {"login": "lock" + SUF, "motDePasse": "mauvais%d" % i})
+check("5 échecs : compte verrouillé", "locked=" in (h.get("Location") or ""), h.get("Location"))
+s, _, h = Client().req("POST", "/login", {"login": "lock" + SUF, "motDePasse": "Verrou123"})
+check("verrouillé : le bon mot de passe est refusé", "locked=" in (h.get("Location") or ""), h.get("Location"))
+s, r = Client().api("POST", "/auth/login", {"login": "lock" + SUF, "motDePasse": "Verrou123"}); check("API : 423 Locked", s == 423, (s, r))
+bypass = Client()
+bypass.req("POST", "/j_security_check", {"j_username": "lock" + SUF, "j_password": "Verrou123"})
+s, r = bypass.api("GET", "/auth/me"); check("verrouillage appliqué par Elytron aussi (j_security_check)", s == 401, (s, r))
+control = Client()
+control.req("POST", "/j_security_check", {"j_username": "compta" + SUF, "j_password": pw})
+s, r = control.api("GET", "/auth/me"); check("témoin : j_security_check d'un compte non verrouillé", s == 200 and r["login"] == "compta" + SUF, (s, r))
+s, t, _ = admin.req("GET", "/admin/utilisateurs"); check("admin voit « Verrouillé »", "Verrouillé" in t)
+s, t, _ = admin.req("GET", "/admin/audit?a=COMPTE_VERROUILLE"); check("audit : COMPTE_VERROUILLE", "COMPTE_VERROUILLE" in t)
+uid = re.search(r'<td>lock' + SUF + r'</td>.*?name="id" value="(\d+)"', admin.req("GET", "/admin/utilisateurs")[1], re.S).group(1)
+admin.post("/admin/utilisateurs", {"action": "deverrouiller", "id": uid})
+try:
+    Client().login("lock" + SUF, "Verrou123"); check("déverrouillé par l'admin : connexion possible", True)
+except AssertionError as e:
+    check("déverrouillé par l'admin : connexion possible", False, e)
+
+# modification d'un compte par l'admin
+admin.post("/admin/utilisateurs", {"action": "modifier", "id": uid, "nomComplet": "Test Verrou Modifié", "email": "verrou.modifie@test.local"})
+s, t, _ = admin.req("GET", "/admin/audit?a=UTILISATEUR_MODIFIE")
+check("modification de compte tracée (ancienne -> nouvelle valeur)", "Test Verrou / lock@test.local" in t and "Test Verrou Modifié / verrou.modifie@test.local" in t, re.sub(r"\s+", " ", t)[-300:])
+admin.post("/admin/utilisateurs", {"action": "modifier", "id": uid, "nomComplet": "X", "email": "pas-un-email"})
+fl = flash(admin, "/admin/utilisateurs"); check("modification : email invalide refusé", fl and fl[0] == "error", fl)
+
+# changement de mot de passe : politique
+cp = Client().login("lock" + SUF, "Verrou123")
+cp.post("/app/profil", {"ancien": "Verrou123", "nouveau": "abcdefghij", "confirmation": "abcdefghij"})
+fl = flash(cp, "/app/profil"); check("changement de mot de passe : sans chiffre refusé", fl and fl[0] == "error", fl)
+cp.post("/app/profil", {"ancien": "Verrou123", "nouveau": "Nouveau456", "confirmation": "Nouveau456"})
+fl = flash(cp, "/app/profil"); check("changement de mot de passe accepté", fl and fl[0] == "success", fl)
+
+# directeur notifié de la validation des notes par les enseignants
+s, t, _ = dire.req("GET", "/app/notifications"); check("directeur notifié : « Notes validées »", "Notes validées" in t and "ALGO" + SUF in t, re.sub(r"\s+", " ", t)[-300:])
+
+# « mot de passe oublié » (nécessite le SMTP de capture)
+if MAIL_DIR:
+    import email as _email
+    from email import policy as _policy
+    def mails_pour(dest):
+        out = []
+        for f in sorted(glob.glob(MAIL_DIR + "/*.eml")):
+            m = _email.message_from_file(open(f), policy=_policy.default)
+            if dest in str(m["To"]) and "réinitialisation" in str(m["Subject"]) and "lien" in m.get_body(preferencelist=("plain",)).get_content():
+                out.append(m.get_body(preferencelist=("plain",)).get_content())
+        return out
+    def demander(ident):
+        c = Client(); s, t, _ = c.req("GET", "/mot-de-passe-oublie")
+        token = re.search(r'name="_csrf" value="([0-9a-f]+)"', t).group(1)
+        return c.req("POST", "/mot-de-passe-oublie", {"identifiant": ident, "_csrf": token})
+    s1, _, h1 = demander("lock" + SUF); s2, _, h2 = demander("inconnu-" + SUF)
+    check("pas d'énumération : même réponse pour un identifiant inconnu", s1 == s2 == 302 and h1.get("Location") == h2.get("Location"), (h1.get("Location"), h2.get("Location")))
+    time.sleep(4)
+    corps = mails_pour("verrou.modifie@test.local")
+    check("email de réinitialisation envoyé (à l'email mis à jour)", len(corps) == 1 and "/reinitialiser?jeton=" in corps[0], corps)
+    jeton = re.search(r"jeton=([\w-]+)", corps[0]).group(1)
+    page = Client()
+    s, t, _ = page.req("GET", "/reinitialiser?jeton=" + jeton); check("lien valide : formulaire affiché", s == 200 and 'name="nouveau"' in t)
+    s, t, _ = page.req("GET", "/reinitialiser?jeton=faux"); check("lien falsifié : refusé", "invalide ou a expiré" in t)
+    tk = re.search(r'name="_csrf" value="([0-9a-f]+)"', page.req("GET", "/reinitialiser?jeton=" + jeton)[1]).group(1)
+    page.req("POST", "/reinitialiser", {"jeton": jeton, "nouveau": "faible", "confirmation": "faible", "_csrf": tk})
+    fl = flash(page, "/reinitialiser?jeton=" + jeton)
+    check("réinitialisation : mot de passe faible refusé", fl is not None and fl[0] == "error", fl)
+    tk = re.search(r'name="_csrf" value="([0-9a-f]+)"', page.req("GET", "/reinitialiser?jeton=" + jeton)[1]).group(1)
+    s, _, h = page.req("POST", "/reinitialiser", {"jeton": jeton, "nouveau": "Retrouve789", "confirmation": "Retrouve789", "_csrf": tk})
+    check("réinitialisation réussie", s == 302 and "reset=1" in (h.get("Location") or ""), h.get("Location"))
+    try:
+        Client().login("lock" + SUF, "Retrouve789"); check("connexion avec le nouveau mot de passe", True)
+    except AssertionError as e:
+        check("connexion avec le nouveau mot de passe", False, e)
+    s, t, _ = page.req("GET", "/reinitialiser?jeton=" + jeton); check("jeton à usage unique : réutilisation refusée", "invalide ou a expiré" in t)
+
 # ============ 13. Courriels (si un SMTP de capture est configuré) ==========================
 if MAIL_DIR:
     time.sleep(3)

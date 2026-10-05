@@ -37,6 +37,10 @@ public class AuthResource {
         if (body == null || body.login == null || body.motDePasse == null) {
             return Response.status(Response.Status.BAD_REQUEST).entity(Map.of("message", "login et motDePasse requis")).build();
         }
+        long minutes = authService.minutesVerrouillage(body.login);
+        if (minutes > 0) {
+            return Response.status(423).entity(Map.of("message", "Compte verrouillé pour " + minutes + " minute(s)")).build();
+        }
         HttpSession old = request.getSession(false);
         if (old != null) {
             old.invalidate();
