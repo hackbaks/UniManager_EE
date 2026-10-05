@@ -58,8 +58,14 @@ public class AuditService {
     }
 
     @RolesAllowed(Roles.ADMIN)
-    public List<AuditLog> rechercher(String utilisateur, String action, int max) {
-        return dao.search(utilisateur, action, max);
+    public List<AuditLog> rechercher(String utilisateur, String action, java.time.LocalDate du, java.time.LocalDate au, int max) {
+        return dao.search(utilisateur, action, du == null ? null : du.atStartOfDay(), au == null ? null : au.plusDays(1).atStartOfDay(), max);
+    }
+
+    /** Historique complet d'un étudiant : qui a fait quoi, quand, avec les valeurs avant/après. */
+    @RolesAllowed(Roles.ADMIN)
+    public List<AuditLog> historiqueEtudiant(Long etudiantId, String matricule) {
+        return dao.historiqueEtudiant(etudiantId, matricule, 500);
     }
 
     @PermitAll

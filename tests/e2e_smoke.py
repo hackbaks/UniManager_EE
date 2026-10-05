@@ -484,6 +484,46 @@ if MAIL_DIR:
         check("connexion avec le nouveau mot de passe", False, e)
     s, t, _ = page.req("GET", "/reinitialiser?jeton=" + jeton); check("jeton à usage unique : réutilisation refusée", "invalide ou a expiré" in t)
 
+# ============ 12a2. Exports, audit par période/étudiant, pagination, REST complémentaire =====
+s, pdf, _ = dire.req("GET", "/directeur/deliberations?classeId=%s&session=NORMALE&semestre=0&export=pdf" % cls, raw=True)
+check("export PDF de la délibération", s == 200 and pdf[:4] == b"%PDF" and (not pdf_text(pdf) or "Délibération" in pdf_text(pdf)), s)
+s, zbytes, h = dire.req("GET", "/directeur/deliberations?classeId=%s&session=NORMALE&zip=1" % cls, raw=True)
+import zipfile
+try:
+    noms = zipfile.ZipFile(io.BytesIO(zbytes)).namelist()
+except Exception as e:
+    noms = []
+check("archive ZIP des bulletins de la classe (4 étudiants x annuel + S1 + S2)", s == 200 and len(noms) == 12 and sum(n.endswith("_annuel.pdf") for n in noms) == 4 and sum(n.endswith("_S1.pdf") for n in noms) == 4, (s, noms[:4]))
+s, _, _ = scol.req("GET", "/directeur/deliberations?classeId=%s&zip=1" % cls); check("ZIP réservé au Directeur (403)", s == 403, s)
+
+today_s = str(datetime.date.today()) if "datetime" in dir() else time.strftime("%Y-%m-%d")
+s, t, _ = admin.req("GET", "/admin/audit?a=NOTE_SAISIE&du=%s&au=%s" % (today_s, today_s)); check("audit : filtre par période (aujourd'hui)", "<td>NOTE_SAISIE</td>" in t)
+s, t, _ = admin.req("GET", "/admin/audit?a=NOTE_SAISIE&du=2000-01-01&au=2000-01-02"); check("audit : période sans événement", "<td>NOTE_SAISIE</td>" not in t)
+s, t, _ = admin.req("GET", "/admin/audit?etudiant=%d" % ids[0]["id"])
+check("audit : historique d'un étudiant (création, modification avec ancienne/nouvelle valeur, inscription)", "ETUDIANT_CREE" in t and "ETUDIANT_MODIFIE" in t and "Porto-Novo" in t and "INSCRIPTION" in t, re.sub(r"\s+", " ", t)[-300:])
+s, t, _ = admin.req("GET", fiche(ids[0]["id"])); check("fiche : lien vers l'historique d'audit (admin)", "/admin/audit?etudiant=" in t)
+
+st, lst = scol.api("GET", "/etudiants?size=2&page=2&archives=true"); st2, _, hd = scol.api("GET", "/etudiants?size=2&page=2&archives=true", raw=True)
+check("pagination API : page 2 de taille 2, en-têtes X-Total-Count / X-Total-Pages", st == 200 and len(lst) == 2 and int(hd.get("X-Total-Count")) >= 5 and int(hd.get("X-Total-Pages")) >= 3 and hd.get("X-Page") == "2", (st, hd.get("X-Total-Count"), hd.get("X-Total-Pages")))
+s, t, _ = scol.req("GET", "/scolarite/etudiants"); check("pagination web : compteur et numéro de page", re.search(r"\d+ résultat\(s\) — page 1/1", t) is not None, "")
+
+s, k = scol.api("POST", "/etudiants", {"nom": "Kpade", "prenom": "Karl", "sexe": "M", "email": "kkpade" + SUF + "@test.local"}); scol.api("POST", "/etudiants/%d/valider" % k["id"])
+s, i1 = scol.api("POST", "/inscriptions", {"etudiantId": k["id"], "classeId": int(cls), "type": "INSCRIPTION"}); check("API : inscription créée (en attente)", s == 201 and i1["statut"] == "EN_ATTENTE", (s, i1))
+s, i2 = scol.api("POST", "/inscriptions/%d/valider" % i1["id"]); check("API : inscription validée", s == 200 and i2["statut"] == "VALIDEE", (s, i2))
+s, l = scol.api("GET", "/inscriptions?etudiantId=%d" % k["id"]); check("API : liste des inscriptions d'un étudiant", s == 200 and len(l) == 1 and l[0]["classe"] == "L1-" + SUF, (s, l))
+s, x = compta.api("POST", "/inscriptions", {"etudiantId": k["id"], "classeId": int(cls)}); check("API : le comptable ne peut pas inscrire (403)", s == 403, (s, x))
+s, e = dire.api("GET", "/enseignants"); check("API : enseignants (Directeur)", s == 200 and any(x["nomComplet"] == "Prof Sans Compte" for x in e), (s, e))
+s, e = scol.api("GET", "/enseignants"); check("API : enseignants interdits à la scolarité (403)", s == 403, s)
+req_h = {"X-Requested-With": "x", "Content-Type": "image/png"}
+s, _, _ = scol.req("PUT", "/api/etudiants/%d/photo" % k["id"], png(), req_h, raw=True); check("API : photo envoyée (PUT image/png)", s == 204, s)
+s, img, h = scol.api("GET", "/etudiants/%d/photo" % k["id"], raw=True); check("API : photo lue (image/png)", s == 200 and img[:4] == b"\x89PNG" and h.get("Content-Type") == "image/png", (s, h.get("Content-Type")))
+s, _, _ = scol.req("PUT", "/api/etudiants/%d/photo" % k["id"], b"pas une image", req_h, raw=True); check("API : photo invalide refusée (400)", s == 400, s)
+s, r = scol.api("GET", "/rapports/inscrits"); check("API : rapport JSON des inscrits", s == 200 and "Matricule" in r["colonnes"] and len(r["lignes"]) >= 5, (s, str(r)[:120]))
+s, r = scol.api("GET", "/rapports/debiteurs"); check("API : rapport débiteurs interdit à la scolarité (403)", s == 403, s)
+s, xl, _ = compta.api("GET", "/rapports/recettes?format=xlsx", raw=True); check("API : rapport recettes en Excel", s == 200 and xl[:2] == b"PK", s)
+s, r = compta.api("GET", "/rapports/inconnu"); check("API : rapport inconnu (404)", s == 404, s)
+scol.post("/scolarite/inscriptions", {"action": "annuler", "id": insc_id(scol, k["matricule"]), "motif": "Fin du test API"})
+
 # ============ 12c. Paiements : annulation et échéancier prévisionnel ====================
 import datetime
 PAUL, RITA_ = ids[2], ids[3]

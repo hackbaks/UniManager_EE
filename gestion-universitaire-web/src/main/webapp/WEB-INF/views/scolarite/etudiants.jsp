@@ -44,7 +44,7 @@
       <a class="btn secondary" href="${ctx}/scolarite/etudiants">Réinitialiser</a>
     </div>
   </form>
-  <p class="muted">${fn:length(etudiants)} résultat(s). Les filtres filière, classe et statut portent sur l'année <b><c:out value="${annee}"/></b>.</p>
+  <p class="muted">${page.total} résultat(s) — page ${page.page}/${page.nbPages}. Les filtres filière, classe et statut portent sur l'année <b><c:out value="${annee}"/></b>.</p>
   <table>
     <tr><th></th><th>Matricule</th><th>Nom</th><th>Sexe</th><th>Email</th><th>Classe</th><th>Dossier</th><th>Actions</th></tr>
     <c:forEach var="e" items="${etudiants}">
@@ -77,5 +77,9 @@
       </tr>
     </c:forEach>
   </table>
+  <p>
+    <c:if test="${page.precedente}"><a class="btn small secondary" href="${ctx}/scolarite/etudiants?page=${page.page - 1}${filtresQs}">← Précédente</a></c:if>
+    <c:if test="${page.suivante}"><a class="btn small secondary" href="${ctx}/scolarite/etudiants?page=${page.page + 1}${filtresQs}">Suivante →</a></c:if>
+  </p>
 </div>
 <%@ include file="/WEB-INF/views/layout/footer.jspf" %>

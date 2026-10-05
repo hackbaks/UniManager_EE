@@ -36,6 +36,7 @@
       <tr><th>Dossier</th><td>${etudiant.statut} <c:if test="${etudiant.archive}"><span class="badge">archivé ${u:datetime(etudiant.dateArchivage)}</span></c:if></td></tr>
     </table>
   </div>
+  <c:if test="${pageContext.request.isUserInRole('ADMIN')}"><p style="margin-top:12px"><a class="btn secondary" href="${ctx}/admin/audit?etudiant=${etudiant.id}">Historique des modifications (audit)</a></p></c:if>
   <c:if test="${peutModifier}"><p style="margin-top:12px"><a class="btn secondary" href="${ctx}/scolarite/etudiants?edit=${etudiant.id}">Modifier la fiche</a></p></c:if>
 </div>
 

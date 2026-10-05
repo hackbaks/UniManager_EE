@@ -32,6 +32,8 @@ public class DeliberationController extends BaseController {
     @Inject
     private ExportService export;
     @Inject
+    private com.unimanager.ejb.service.BulletinService bulletins;
+    @Inject
     private ConfigurationSystem config;
 
     @Override
@@ -46,11 +48,17 @@ public class DeliberationController extends BaseController {
         req.setAttribute("session", session);
         req.setAttribute("semestre", semestre);
         if (classeId != null) {
-            if (param(req, "export") != null) {
+            if (param(req, "export") != null || param(req, "zip") != null) {
                 try {
-                    download(resp, export.deliberationXlsx(classeId, session, semestre),
-                            "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
-                            "deliberation-" + classeId + "-" + session + (semestre > 0 ? "-S" + semestre : "") + ".xlsx");
+                    String base = "deliberation-" + classeId + "-" + session + (semestre > 0 ? "-S" + semestre : "");
+                    if (param(req, "zip") != null) {
+                        download(resp, bulletins.archiveClasse(classeId, session), "application/zip", "bulletins-" + classeId + "-" + session + ".zip");
+                    } else if ("pdf".equals(param(req, "export"))) {
+                        download(resp, export.deliberationPdf(classeId, session, semestre), "application/pdf", base + ".pdf");
+                    } else {
+                        download(resp, export.deliberationXlsx(classeId, session, semestre),
+                                "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", base + ".xlsx");
+                    }
                 } catch (BusinessException e) {
                     flash(req, "error", e.getMessage());
                     redirect(req, resp, "/directeur/deliberations?classeId=" + classeId);

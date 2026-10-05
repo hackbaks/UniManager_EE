@@ -8,9 +8,9 @@
         <exclude-unlisted-classes>false</exclude-unlisted-classes>
         <properties>
             <property name="hibernate.dialect" value="org.hibernate.dialect.PostgreSQLDialect"/>
-            <!-- "update" crée/ajuste le schéma au déploiement ; passer à "validate" en production
-                 et utiliser sql/schema.sql -->
-            <property name="hibernate.hbm2ddl.auto" value="update"/>
+            <!-- Pas de hibernate.hbm2ddl.auto ici : le mode du schéma se règle au niveau du serveur par la
+                 propriété système hibernate.hbm2ddl.auto (voir wildfly/setup-wildfly.cli, variable HBM2DDL) :
+                 "update" en développement, "validate" en production (schéma géré par Flyway, db/migration). -->
             <property name="hibernate.show_sql" value="false"/>
             <property name="hibernate.jdbc.batch_size" value="30"/>
         </properties>

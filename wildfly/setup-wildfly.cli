@@ -35,6 +35,11 @@ data-source add --name=UniManagerDS \
     --exception-sorter-class-name=org.jboss.jca.adapters.jdbc.extensions.postgres.PostgreSQLExceptionSorter \
     --statistics-enabled=true
 
+# --- 2b. Mode du schéma Hibernate (propriété système lue par Hibernate) -------------------
+# HBM2DDL=update (défaut, développement) : Hibernate crée/ajuste les tables au déploiement.
+# HBM2DDL=validate (production) : le schéma est géré par Flyway (db/migration) et seulement vérifié.
+/system-property=hibernate.hbm2ddl.auto:add(value=${env.HBM2DDL:update})
+
 # --- 3. Sécurité Elytron : jdbc-realm + mots de passe BCrypt ------------------
 # Colonne utilisateur.mot_de_passe = hash BCrypt "$2a$12$..." (format modular-crypt).
 # Un compte verrouillé (échecs répétés) est refusé ici aussi : le contrôle ne peut pas être contourné via j_security_check.

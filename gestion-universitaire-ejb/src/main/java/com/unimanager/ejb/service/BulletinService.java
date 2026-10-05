@@ -79,6 +79,29 @@ public class BulletinService {
         });
     }
 
+    /** Tous les bulletins (annuels et semestriels) d'une classe pour la session, dans une archive ZIP. */
+    @RolesAllowed({Roles.DIRECTEUR, Roles.SCOLARITE})
+    public byte[] archiveClasse(Long classeId, SessionNote session) {
+        String annee = config.anneeAcademique();
+        List<Bulletin> bulletins = bulletinDao.findBulletinsClasse(classeId, annee, session);
+        if (bulletins.isEmpty()) {
+            throw new com.unimanager.ejb.exception.BusinessException("Aucun bulletin validé pour cette classe et cette session");
+        }
+        java.io.ByteArrayOutputStream out = new java.io.ByteArrayOutputStream();
+        try (java.util.zip.ZipOutputStream zip = new java.util.zip.ZipOutputStream(out)) {
+            for (Bulletin b : bulletins) {
+                String nom = b.getEtudiant().getMatricule() + "_" + b.getEtudiant().getNom().replaceAll("[^A-Za-z0-9]", "")
+                        + (b.getType() == com.unimanager.ejb.entity.TypeBulletin.ANNUEL ? "_annuel" : "_S" + b.getSemestre()) + ".pdf";
+                zip.putNextEntry(new java.util.zip.ZipEntry(nom));
+                zip.write(pdf(b.getId()));
+                zip.closeEntry();
+            }
+        } catch (java.io.IOException e) {
+            throw new IllegalStateException("Archive impossible", e);
+        }
+        return out.toByteArray();
+    }
+
     @RolesAllowed({Roles.ETUDIANT, Roles.DIRECTEUR, Roles.SCOLARITE, Roles.ADMIN})
     public byte[] relevePdf(Long id) {
         return reports.relevePdf(trouver(id).getId());

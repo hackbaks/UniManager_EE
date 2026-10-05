@@ -20,8 +20,21 @@ public class EtudiantDao extends AbstractDao<Etudiant> {
      * de l'année demandée (année courante par défaut, fournie par l'appelant).
      */
     public List<Etudiant> rechercher(CritereRecherche c, String anneeCourante, int max) {
+        return this.<Etudiant>requete(c, anneeCourante, false, 0, max).getResultList();
+    }
+
+    /** Page de résultats (page à partir de 1) avec le nombre total de correspondances. */
+    public com.unimanager.ejb.dto.PageResultat<Etudiant> rechercherPage(CritereRecherche c, String anneeCourante, int page, int taille) {
+        int p = Math.max(1, page);
+        long total = this.<Long>requete(c, anneeCourante, true, 0, 0).getSingleResult();
+        List<Etudiant> elements = this.<Etudiant>requete(c, anneeCourante, false, (p - 1) * taille, taille).getResultList();
+        return new com.unimanager.ejb.dto.PageResultat<>(elements, total, p, taille);
+    }
+
+    @SuppressWarnings("unchecked")
+    private <T> jakarta.persistence.TypedQuery<T> requete(CritereRecherche c, String anneeCourante, boolean compter, int debut, int max) {
         String annee = c.getAnnee() == null || c.getAnnee().isBlank() ? anneeCourante : c.getAnnee().trim();
-        StringBuilder jpql = new StringBuilder("SELECT e FROM Etudiant e WHERE 1=1");
+        StringBuilder jpql = new StringBuilder(compter ? "SELECT COUNT(e) FROM Etudiant e WHERE 1=1" : "SELECT e FROM Etudiant e WHERE 1=1");
         if (!c.isInclureArchives()) {
             jpql.append(" AND e.archive = false");
         }
@@ -34,6 +47,7 @@ public class EtudiantDao extends AbstractDao<Etudiant> {
         if (c.getClasseId() != null) base += " AND i.classe.id = :classe";
         if (c.getFiliereId() != null) base += " AND i.classe.filiere.id = :filiere";
         boolean filtreStructure = c.getClasseId() != null || c.getFiliereId() != null;
+        boolean utiliseAnnee = st != null || filtreStructure;
         if (st == CritereRecherche.StatutRecherche.NON_INSCRIT) {
             jpql.append(" AND NOT EXISTS (SELECT i.id").append(base).append(")");
         } else if (st != null) {
@@ -41,15 +55,22 @@ public class EtudiantDao extends AbstractDao<Etudiant> {
         } else if (filtreStructure) {
             jpql.append(" AND EXISTS (SELECT i.id").append(base).append(")");
         }
-        jpql.append(" ORDER BY e.nom, e.prenom");
-        var query = em.createQuery(jpql.toString(), Etudiant.class);
+        if (!compter) {
+            jpql.append(" ORDER BY e.nom, e.prenom, e.id");
+        }
+        jakarta.persistence.TypedQuery<T> query = (jakarta.persistence.TypedQuery<T>) (compter
+                ? em.createQuery(jpql.toString(), Long.class) : em.createQuery(jpql.toString(), Etudiant.class));
         if (q) query.setParameter("q", "%" + c.getQ().trim().toLowerCase() + "%");
-        if (query.getParameters().stream().anyMatch(p -> "annee".equals(p.getName()))) query.setParameter("annee", annee);
+        if (utiliseAnnee) query.setParameter("annee", annee);
         if (c.getClasseId() != null) query.setParameter("classe", c.getClasseId());
         if (c.getFiliereId() != null) query.setParameter("filiere", c.getFiliereId());
         if (st == CritereRecherche.StatutRecherche.INSCRIT) query.setParameter("statut", StatutInscription.VALIDEE);
         if (st == CritereRecherche.StatutRecherche.EN_ATTENTE) query.setParameter("statut", StatutInscription.EN_ATTENTE);
-        return query.setMaxResults(max).getResultList();
+        if (!compter) {
+            query.setFirstResult(debut);
+            query.setMaxResults(max);
+        }
+        return query;
     }
 
     /** Étudiants au dossier validé, non archivés, sans aucune inscription pour l'année. */

@@ -30,9 +30,10 @@ public class EtudiantResource {
     private UriInfo uriInfo;
 
     @GET
-    public List<EtudiantDTO> lister(@QueryParam("q") String q, @QueryParam("filiereId") Long filiereId,
-                                    @QueryParam("classeId") Long classeId, @QueryParam("annee") String annee,
-                                    @QueryParam("statut") String statut, @QueryParam("archives") boolean archives) {
+    public Response lister(@QueryParam("q") String q, @QueryParam("filiereId") Long filiereId,
+                           @QueryParam("classeId") Long classeId, @QueryParam("annee") String annee,
+                           @QueryParam("statut") String statut, @QueryParam("archives") boolean archives,
+                           @QueryParam("page") @DefaultValue("1") int page, @QueryParam("size") @DefaultValue("50") int size) {
         CritereRecherche c = new CritereRecherche();
         c.setQ(q);
         c.setFiliereId(filiereId);
@@ -44,7 +45,26 @@ public class EtudiantResource {
         } catch (IllegalArgumentException e) {
             throw new BadRequestException("statut invalide (INSCRIT, EN_ATTENTE ou NON_INSCRIT)");
         }
-        return service.rechercher(c).stream().map(EtudiantDTO::from).collect(Collectors.toList());
+        var resultat = service.rechercherPage(c, page, size);
+        return Response.ok(resultat.getElements().stream().map(EtudiantDTO::from).collect(Collectors.toList()))
+                .header("X-Total-Count", resultat.getTotal()).header("X-Page", resultat.getPage())
+                .header("X-Total-Pages", resultat.getNbPages()).build();
+    }
+
+    @GET
+    @Path("/{id}/photo")
+    @Produces({"image/jpeg", "image/png"})
+    public Response photo(@PathParam("id") Long id) {
+        var p = service.photo(id);
+        return Response.ok(p.getContenu(), p.getContentType()).build();
+    }
+
+    @PUT
+    @Path("/{id}/photo")
+    @Consumes({"image/jpeg", "image/png"})
+    public Response definirPhoto(@PathParam("id") Long id, byte[] contenu) {
+        service.definirPhoto(id, contenu);
+        return Response.noContent().build();
     }
 
     @GET

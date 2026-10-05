@@ -37,7 +37,15 @@ public class EtudiantController extends BaseController {
         c.setInclureArchives(param(req, "archives") != null);
         req.setAttribute("critere", c);
         req.setAttribute("annee", c.getAnnee() == null ? config.anneeAcademique() : c.getAnnee());
-        req.setAttribute("etudiants", service.rechercher(c));
+        var page = service.rechercherPage(c, intParam(req, "page", 1), 20);
+        req.setAttribute("etudiants", page.getElements());
+        req.setAttribute("page", page);
+        StringBuilder qs = new StringBuilder();
+        for (String nom : new String[]{"q", "filiereId", "classeId", "annee", "statutInscription", "archives"}) {
+            String v = param(req, nom);
+            if (v != null) qs.append('&').append(nom).append('=').append(enc(v));
+        }
+        req.setAttribute("filtresQs", qs.toString());
         req.setAttribute("filieres", referentiel.filieres());
         req.setAttribute("classes", referentiel.classes());
         req.setAttribute("statuts", CritereRecherche.StatutRecherche.values());

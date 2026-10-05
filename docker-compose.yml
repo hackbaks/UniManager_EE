@@ -1,4 +1,8 @@
-# PostgreSQL de développement pour UniManager EE
+# UniManager EE — pile complète de démonstration : PostgreSQL, migration Flyway, capture d'emails, application.
+#   docker compose up -d --build         (application : http://localhost:8080/unimanager, emails : http://localhost:8025)
+#   docker compose up -d postgres         (seulement la base, pour développer en local)
+# Variables : ADMIN_PASSWORD (obligatoire pour l'application), DB_PASSWORD (défaut : unimanager).
+# NB : cette pile n'a pas pu être exécutée dans l'environnement de développement (pas de démon Docker).
 services:
   postgres:
     image: postgres:16
@@ -6,10 +10,53 @@ services:
     environment:
       POSTGRES_DB: unimanager
       POSTGRES_USER: unimanager
-      POSTGRES_PASSWORD: unimanager
+      POSTGRES_PASSWORD: ${DB_PASSWORD:-unimanager}
     ports:
       - "5432:5432"
     volumes:
       - unimanager-pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U unimanager -d unimanager"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+
+  migration:
+    image: flyway/flyway:10
+    container_name: unimanager-migration
+    command: -url=jdbc:postgresql://postgres:5432/unimanager -user=unimanager -password=${DB_PASSWORD:-unimanager} -connectRetries=10 migrate
+    volumes:
+      - ./db/migration:/flyway/sql:ro
+    depends_on:
+      postgres:
+        condition: service_healthy
+
+  mailpit:
+    image: axllent/mailpit:v1.21
+    container_name: unimanager-mail
+    ports:
+      - "8025:8025"   # interface web
+      - "1025:1025"   # SMTP
+
+  app:
+    build:
+      context: .
+      dockerfile: docker/Dockerfile
+    container_name: unimanager-app
+    environment:
+      DB_HOST: postgres
+      DB_PASSWORD: ${DB_PASSWORD:-unimanager}
+      HBM2DDL: validate          # le schéma est géré par Flyway
+      SMTP_HOST: mailpit
+      SMTP_PORT: "1025"
+      JAVA_OPTS: "-Xms256m -Xmx768m -Djava.awt.headless=true -Dunimanager.admin.password=${ADMIN_PASSWORD:?définissez ADMIN_PASSWORD}"
+    ports:
+      - "8080:8080"
+    depends_on:
+      migration:
+        condition: service_completed_successfully
+      mailpit:
+        condition: service_started
+
 volumes:
   unimanager-pgdata:

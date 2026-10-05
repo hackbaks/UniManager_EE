@@ -50,6 +50,11 @@ public class EtudiantService {
         return etudiantDao.rechercher(critere, config.anneeAcademique(), 300);
     }
 
+    @RolesAllowed({Roles.SCOLARITE, Roles.ADMIN, Roles.DIRECTEUR, Roles.COMPTABLE})
+    public com.unimanager.ejb.dto.PageResultat<Etudiant> rechercherPage(CritereRecherche critere, int page, int taille) {
+        return etudiantDao.rechercherPage(critere, config.anneeAcademique(), page, Math.min(Math.max(taille, 1), 200));
+    }
+
     /** Recherche simple (nom, matricule, email). */
     @RolesAllowed({Roles.SCOLARITE, Roles.ADMIN, Roles.DIRECTEUR, Roles.COMPTABLE})
     public List<Etudiant> rechercher(String q) {

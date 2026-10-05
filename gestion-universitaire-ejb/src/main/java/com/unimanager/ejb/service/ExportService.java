@@ -34,48 +34,46 @@ public class ExportService {
     @Inject
     private ConfigurationSystem config;
 
-    @RolesAllowed(Roles.DIRECTEUR)
-    public byte[] deliberationXlsx(Long classeId, SessionNote session, int semestre) {
+    /** Colonnes et lignes de la délibération (partagées par les exports Excel et PDF). */
+    private com.unimanager.ejb.dto.Rapport tableauDeliberation(Long classeId, SessionNote session, int semestre) {
         Classe classe = classeDao.require(classeId);
         List<ResultatEtudiant> resultats = calcul.pourClasse(classeId, config.anneeAcademique(), session, semestre);
         if (resultats.isEmpty()) {
             throw new BusinessException("Aucun étudiant inscrit dans cette classe");
         }
-        try (Workbook wb = new XSSFWorkbook()) {
-            Sheet sheet = wb.createSheet("Délibération " + classe.getCode());
-            CellStyle header = headerStyle(wb);
-            Row h = sheet.createRow(0);
-            int c = 0;
-            for (String t : new String[]{"Rang", "Matricule", "Nom", "Prénom"}) cell(h, c++, t, header);
-            for (UeResultat ue : resultats.get(0).getCalcul().getUes()) cell(h, c++, ue.getCode(), header);
-            for (String t : new String[]{"Moyenne", "Crédits validés", "Mention", "Décision"}) cell(h, c++, t, header);
-
-            int r = 1;
-            for (ResultatEtudiant re : resultats) {
-                Row row = sheet.createRow(r++);
-                c = 0;
-                if (re.getRang() > 0) row.createCell(c).setCellValue(re.getRang());
-                c++;
-                row.createCell(c++).setCellValue(re.getEtudiant().getMatricule());
-                row.createCell(c++).setCellValue(re.getEtudiant().getNom());
-                row.createCell(c++).setCellValue(re.getEtudiant().getPrenom());
-                for (UeResultat ue : re.getCalcul().getUes()) {
-                    if (ue.getMoyenne() != null) row.createCell(c).setCellValue(ue.getMoyenne().doubleValue());
-                    c++;
-                }
-                if (re.getCalcul().getMoyenneGenerale() != null) {
-                    row.createCell(c).setCellValue(re.getCalcul().getMoyenneGenerale().doubleValue());
-                }
-                c++;
-                row.createCell(c++).setCellValue(re.getCalcul().getCreditsValides() + "/" + re.getCalcul().getCreditsTotal());
-                row.createCell(c++).setCellValue(re.getCalcul().getMention() == null ? "" : re.getCalcul().getMention());
-                row.createCell(c).setCellValue(re.getCalcul().getDecision().getLibelle());
-            }
-            for (int i = 0; i < 12; i++) sheet.autoSizeColumn(i);
-            return toBytes(wb);
-        } catch (IOException e) {
-            throw new IllegalStateException("Export Excel impossible", e);
+        List<String> colonnes = new java.util.ArrayList<>(List.of("Rang", "Matricule", "Nom", "Prénom"));
+        for (UeResultat ue : resultats.get(0).getCalcul().getUes()) colonnes.add(ue.getCode());
+        colonnes.addAll(List.of("Moyenne", "Crédits validés", "Mention", "Décision"));
+        List<List<String>> lignes = new java.util.ArrayList<>();
+        for (ResultatEtudiant re : resultats) {
+            List<String> l = new java.util.ArrayList<>();
+            l.add(re.getRang() > 0 ? String.valueOf(re.getRang()) : "");
+            l.add(re.getEtudiant().getMatricule());
+            l.add(re.getEtudiant().getNom());
+            l.add(re.getEtudiant().getPrenom());
+            for (UeResultat ue : re.getCalcul().getUes()) l.add(ue.getMoyenne() == null ? "" : ue.getMoyenne().toPlainString());
+            l.add(re.getCalcul().getMoyenneGenerale() == null ? "" : re.getCalcul().getMoyenneGenerale().toPlainString());
+            l.add(re.getCalcul().getCreditsValides() + "/" + re.getCalcul().getCreditsTotal());
+            l.add(re.getCalcul().getMention() == null ? "" : re.getCalcul().getMention());
+            l.add(re.getCalcul().getDecision().getLibelle());
+            lignes.add(l);
         }
+        String periode = semestre == 0 ? "année complète" : "semestre " + semestre;
+        return new com.unimanager.ejb.dto.Rapport(null, "Délibération " + classe.getCode() + " — " + periode + " — "
+                + session.getLibelle().toLowerCase() + " — " + config.anneeAcademique(), colonnes, lignes);
+    }
+
+    @RolesAllowed(Roles.DIRECTEUR)
+    public byte[] deliberationXlsx(Long classeId, SessionNote session, int semestre) {
+        var t = tableauDeliberation(classeId, session, semestre);
+        return com.unimanager.ejb.report.TableExport.xlsx(t.getTitre(), t.getColonnes(), t.getLignes());
+    }
+
+    @RolesAllowed(Roles.DIRECTEUR)
+    public byte[] deliberationPdf(Long classeId, SessionNote session, int semestre) {
+        var t = tableauDeliberation(classeId, session, semestre);
+        return com.unimanager.ejb.report.TableExport.pdf(t.getTitre(), config.get(ConfigurationSystem.UNIVERSITE)
+                + " — procès-verbal de délibération", t.getColonnes(), t.getLignes());
     }
 
     @RolesAllowed({Roles.COMPTABLE, Roles.ADMIN, Roles.DIRECTEUR})

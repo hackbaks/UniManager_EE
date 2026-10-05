@@ -51,7 +51,9 @@
           </c:forEach>
         </table>
         <div class="form-row" style="margin-top:14px">
-          <a class="btn secondary" href="${ctx}/directeur/deliberations?classeId=${classe.id}&session=${session}&semestre=${semestre}&export=1">Export Excel</a>
+          <a class="btn secondary" href="${ctx}/directeur/deliberations?classeId=${classe.id}&session=${session}&semestre=${semestre}&export=xlsx">Export Excel</a>
+          <a class="btn secondary" href="${ctx}/directeur/deliberations?classeId=${classe.id}&session=${session}&semestre=${semestre}&export=pdf">Export PDF</a>
+          <c:if test="${valide}"><a class="btn secondary" href="${ctx}/directeur/deliberations?classeId=${classe.id}&session=${session}&zip=1">Tous les bulletins (ZIP)</a></c:if>
           <c:if test="${not valide}">
             <form method="post" action="${ctx}/directeur/deliberations" class="inline"
                   onsubmit="return confirm('Valider définitivement ? Bulletins semestriels et annuel générés, étudiants notifiés.')">
