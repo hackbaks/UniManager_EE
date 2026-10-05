@@ -1,0 +1,53 @@
+<c:set var="ctx" value="${pageContext.request.contextPath}" scope="request"/>
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title><c:out value="${titre}"/> — UniManager EE</title>
+  <link rel="stylesheet" href="${ctx}/static/css/app.css">
+</head>
+<body>
+<header class="topbar">
+  <a class="brand" href="${ctx}/app/dashboard">UniManager EE</a>
+  <c:if test="${not empty pageContext.request.userPrincipal}">
+    <nav>
+      <a href="${ctx}/app/dashboard">Tableau de bord</a>
+      <c:if test="${pageContext.request.isUserInRole('ADMIN')}">
+        <a href="${ctx}/admin/utilisateurs">Utilisateurs</a>
+        <a href="${ctx}/admin/parametres">Paramètres</a>
+        <a href="${ctx}/admin/audit">Audit</a>
+      </c:if>
+      <c:if test="${pageContext.request.isUserInRole('SCOLARITE')}">
+        <a href="${ctx}/scolarite/etudiants">Étudiants</a>
+        <a href="${ctx}/scolarite/inscriptions">Inscriptions</a>
+      </c:if>
+      <c:if test="${pageContext.request.isUserInRole('COMPTABLE')}">
+        <a href="${ctx}/comptabilite/paiements">Paiements</a>
+      </c:if>
+      <c:if test="${pageContext.request.isUserInRole('DIRECTEUR')}">
+        <a href="${ctx}/directeur/referentiel">UE et matières</a>
+        <a href="${ctx}/directeur/deliberations">Délibérations</a>
+      </c:if>
+      <c:if test="${pageContext.request.isUserInRole('ENSEIGNANT')}">
+        <a href="${ctx}/enseignant/notes">Notes</a>
+      </c:if>
+      <c:if test="${pageContext.request.isUserInRole('ETUDIANT')}">
+        <a href="${ctx}/etudiant/resultats">Mes résultats</a>
+      </c:if>
+    </nav>
+    <div class="user">
+      <a href="${ctx}/app/profil"><c:out value="${empty sessionScope.nomComplet ? pageContext.request.remoteUser : sessionScope.nomComplet}"/></a>
+      <form method="post" action="${ctx}/logout">
+        <input type="hidden" name="_csrf" value="${csrfToken}">
+        <button class="small secondary" style="color:#fff;border-color:#fff" type="submit">Déconnexion</button>
+      </form>
+    </div>
+  </c:if>
+</header>
+<main class="container">
+  <c:if test="${not empty sessionScope.flash}">
+    <div class="alert alert-${sessionScope.flash[0]}"><c:out value="${sessionScope.flash[1]}"/></div>
+    <c:remove var="flash" scope="session"/>
+  </c:if>
+  <h1><c:out value="${titre}"/></h1>

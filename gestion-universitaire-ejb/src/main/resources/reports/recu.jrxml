@@ -1,0 +1,42 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<jasperReport xmlns="http://jasperreports.sourceforge.net/jasperreports" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+              xsi:schemaLocation="http://jasperreports.sourceforge.net/jasperreports http://jasperreports.sourceforge.net/xsd/jasperreport.xsd"
+              name="recu" pageWidth="595" pageHeight="842" columnWidth="535" leftMargin="30" rightMargin="30" topMargin="30" bottomMargin="30"
+              whenNoDataType="AllSectionsNoDetail">
+<parameter name="universite" class="java.lang.String"/>
+<parameter name="reference" class="java.lang.String"/>
+<parameter name="date" class="java.lang.String"/>
+<parameter name="etudiantNom" class="java.lang.String"/>
+<parameter name="matricule" class="java.lang.String"/>
+<parameter name="motif" class="java.lang.String"/>
+<parameter name="mode" class="java.lang.String"/>
+<parameter name="montant" class="java.lang.String"/>
+<parameter name="devise" class="java.lang.String"/>
+<parameter name="annee" class="java.lang.String"/>
+<parameter name="totalPaye" class="java.lang.String"/>
+<parameter name="solde" class="java.lang.String"/>
+<parameter name="caissier" class="java.lang.String"/>
+<title><band height="380">
+<textField isBlankWhenNull="true"><reportElement x="0" y="0" width="535" height="26"/><textElement textAlignment="Center" verticalAlignment="Middle"><font fontName="DejaVu Sans" size="16" isBold="true"/></textElement><textFieldExpression><![CDATA[$P{universite}]]></textFieldExpression></textField>
+<textField isBlankWhenNull="true"><reportElement x="0" y="30" width="535" height="26"/><textElement textAlignment="Center" verticalAlignment="Middle"><font fontName="DejaVu Sans" size="14" isBold="true"/></textElement><textFieldExpression><![CDATA["REÇU DE PAIEMENT N° " + $P{reference}]]></textFieldExpression></textField>
+<staticText><reportElement x="0" y="80" width="170" height="20"/><textElement textAlignment="Left" verticalAlignment="Middle"><font fontName="DejaVu Sans" size="10" isBold="true"/></textElement><text><![CDATA[Date :]]></text></staticText>
+<textField isBlankWhenNull="true"><reportElement x="170" y="80" width="365" height="20"/><textElement textAlignment="Left" verticalAlignment="Middle"><font fontName="DejaVu Sans" size="10" isBold="false"/></textElement><textFieldExpression><![CDATA[$P{date}]]></textFieldExpression></textField>
+<staticText><reportElement x="0" y="104" width="170" height="20"/><textElement textAlignment="Left" verticalAlignment="Middle"><font fontName="DejaVu Sans" size="10" isBold="true"/></textElement><text><![CDATA[Étudiant :]]></text></staticText>
+<textField isBlankWhenNull="true"><reportElement x="170" y="104" width="365" height="20"/><textElement textAlignment="Left" verticalAlignment="Middle"><font fontName="DejaVu Sans" size="10" isBold="false"/></textElement><textFieldExpression><![CDATA[$P{etudiantNom}]]></textFieldExpression></textField>
+<staticText><reportElement x="0" y="128" width="170" height="20"/><textElement textAlignment="Left" verticalAlignment="Middle"><font fontName="DejaVu Sans" size="10" isBold="true"/></textElement><text><![CDATA[Matricule :]]></text></staticText>
+<textField isBlankWhenNull="true"><reportElement x="170" y="128" width="365" height="20"/><textElement textAlignment="Left" verticalAlignment="Middle"><font fontName="DejaVu Sans" size="10" isBold="false"/></textElement><textFieldExpression><![CDATA[$P{matricule}]]></textFieldExpression></textField>
+<staticText><reportElement x="0" y="152" width="170" height="20"/><textElement textAlignment="Left" verticalAlignment="Middle"><font fontName="DejaVu Sans" size="10" isBold="true"/></textElement><text><![CDATA[Année académique :]]></text></staticText>
+<textField isBlankWhenNull="true"><reportElement x="170" y="152" width="365" height="20"/><textElement textAlignment="Left" verticalAlignment="Middle"><font fontName="DejaVu Sans" size="10" isBold="false"/></textElement><textFieldExpression><![CDATA[$P{annee}]]></textFieldExpression></textField>
+<staticText><reportElement x="0" y="176" width="170" height="20"/><textElement textAlignment="Left" verticalAlignment="Middle"><font fontName="DejaVu Sans" size="10" isBold="true"/></textElement><text><![CDATA[Motif :]]></text></staticText>
+<textField isBlankWhenNull="true"><reportElement x="170" y="176" width="365" height="20"/><textElement textAlignment="Left" verticalAlignment="Middle"><font fontName="DejaVu Sans" size="10" isBold="false"/></textElement><textFieldExpression><![CDATA[$P{motif}]]></textFieldExpression></textField>
+<staticText><reportElement x="0" y="200" width="170" height="20"/><textElement textAlignment="Left" verticalAlignment="Middle"><font fontName="DejaVu Sans" size="10" isBold="true"/></textElement><text><![CDATA[Mode de paiement :]]></text></staticText>
+<textField isBlankWhenNull="true"><reportElement x="170" y="200" width="365" height="20"/><textElement textAlignment="Left" verticalAlignment="Middle"><font fontName="DejaVu Sans" size="10" isBold="false"/></textElement><textFieldExpression><![CDATA[$P{mode}]]></textFieldExpression></textField>
+<staticText><reportElement x="0" y="230" width="170" height="26"/><textElement textAlignment="Left" verticalAlignment="Middle"><font fontName="DejaVu Sans" size="12" isBold="true"/></textElement><text><![CDATA[Montant reçu :]]></text></staticText>
+<textField isBlankWhenNull="true"><reportElement x="170" y="230" width="365" height="26"/><textElement textAlignment="Left" verticalAlignment="Middle"><font fontName="DejaVu Sans" size="12" isBold="true"/></textElement><textFieldExpression><![CDATA[$P{montant} + " " + $P{devise}]]></textFieldExpression></textField>
+<staticText><reportElement x="0" y="264" width="170" height="20"/><textElement textAlignment="Left" verticalAlignment="Middle"><font fontName="DejaVu Sans" size="10" isBold="true"/></textElement><text><![CDATA[Total payé (année) :]]></text></staticText>
+<textField isBlankWhenNull="true"><reportElement x="170" y="264" width="365" height="20"/><textElement textAlignment="Left" verticalAlignment="Middle"><font fontName="DejaVu Sans" size="10" isBold="false"/></textElement><textFieldExpression><![CDATA[$P{totalPaye} + " " + $P{devise}]]></textFieldExpression></textField>
+<staticText><reportElement x="0" y="288" width="170" height="20"/><textElement textAlignment="Left" verticalAlignment="Middle"><font fontName="DejaVu Sans" size="10" isBold="true"/></textElement><text><![CDATA[Solde restant :]]></text></staticText>
+<textField isBlankWhenNull="true"><reportElement x="170" y="288" width="365" height="20"/><textElement textAlignment="Left" verticalAlignment="Middle"><font fontName="DejaVu Sans" size="10" isBold="false"/></textElement><textFieldExpression><![CDATA[$P{solde} + " " + $P{devise}]]></textFieldExpression></textField>
+<textField isBlankWhenNull="true"><reportElement x="300" y="328" width="235" height="20"/><textElement textAlignment="Right" verticalAlignment="Middle"><font fontName="DejaVu Sans" size="9" isBold="false"/></textElement><textFieldExpression><![CDATA["Caissier : " + $P{caissier}]]></textFieldExpression></textField>
+</band></title>
+</jasperReport>

@@ -1,0 +1,23 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<taglib xmlns="https://jakarta.ee/xml/ns/jakartaee" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+        xsi:schemaLocation="https://jakarta.ee/xml/ns/jakartaee https://jakarta.ee/xml/ns/jakartaee/web-jsptaglibrary_3_0.xsd"
+        version="3.0">
+    <tlib-version>1.0</tlib-version>
+    <short-name>u</short-name>
+    <uri>https://unimanager.local/tags</uri>
+    <function>
+        <name>date</name>
+        <function-class>com.unimanager.web.util.Fmt</function-class>
+        <function-signature>java.lang.String date(java.time.LocalDate)</function-signature>
+    </function>
+    <function>
+        <name>datetime</name>
+        <function-class>com.unimanager.web.util.Fmt</function-class>
+        <function-signature>java.lang.String datetime(java.time.LocalDateTime)</function-signature>
+    </function>
+    <function>
+        <name>money</name>
+        <function-class>com.unimanager.web.util.Fmt</function-class>
+        <function-signature>java.lang.String money(java.math.BigDecimal)</function-signature>
+    </function>
+</taglib>

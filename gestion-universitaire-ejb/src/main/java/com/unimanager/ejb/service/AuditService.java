@@ -1,0 +1,56 @@
+package com.unimanager.ejb.service;
+
+import com.unimanager.ejb.dao.AuditLogDao;
+import com.unimanager.ejb.entity.AuditLog;
+import com.unimanager.ejb.security.Roles;
+import jakarta.annotation.Resource;
+import jakarta.annotation.security.PermitAll;
+import jakarta.annotation.security.RolesAllowed;
+import jakarta.ejb.SessionContext;
+import jakarta.ejb.Stateless;
+import jakarta.inject.Inject;
+
+import java.util.List;
+
+/** Audit : qui ? quand ? quelle modification ? */
+@Stateless
+public class AuditService {
+
+    @Resource
+    private SessionContext ctx;
+
+    @Inject
+    private AuditLogDao dao;
+
+    /** Journalise une action au nom de l'utilisateur connecté (ou "systeme"). */
+    @PermitAll
+    public void log(String action, String entite, Object entiteId, String details) {
+        logAs(currentUser(), action, entite, entiteId, details);
+    }
+
+    @PermitAll
+    public void logAs(String utilisateur, String action, String entite, Object entiteId, String details) {
+        AuditLog a = new AuditLog();
+        a.setUtilisateur(utilisateur);
+        a.setAction(action);
+        a.setEntite(entite);
+        a.setEntiteId(entiteId == null ? null : String.valueOf(entiteId));
+        a.setDetails(details != null && details.length() > 1000 ? details.substring(0, 1000) : details);
+        dao.save(a);
+    }
+
+    @RolesAllowed(Roles.ADMIN)
+    public List<AuditLog> rechercher(String utilisateur, String action, int max) {
+        return dao.search(utilisateur, action, max);
+    }
+
+    @PermitAll
+    public String currentUser() {
+        try {
+            String name = ctx.getCallerPrincipal().getName();
+            return name == null || name.equalsIgnoreCase("anonymous") ? "systeme" : name;
+        } catch (RuntimeException e) {
+            return "systeme";
+        }
+    }
+}

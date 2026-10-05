@@ -1,0 +1,69 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<jasperReport xmlns="http://jasperreports.sourceforge.net/jasperreports" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+              xsi:schemaLocation="http://jasperreports.sourceforge.net/jasperreports http://jasperreports.sourceforge.net/xsd/jasperreport.xsd"
+              name="bulletin" pageWidth="595" pageHeight="842" columnWidth="535" leftMargin="30" rightMargin="30" topMargin="30" bottomMargin="30"
+              whenNoDataType="AllSectionsNoDetail">
+<parameter name="universite" class="java.lang.String"/>
+<parameter name="titre" class="java.lang.String"/>
+<parameter name="etudiantNom" class="java.lang.String"/>
+<parameter name="matricule" class="java.lang.String"/>
+<parameter name="classe" class="java.lang.String"/>
+<parameter name="annee" class="java.lang.String"/>
+<parameter name="moyenne" class="java.lang.String"/>
+<parameter name="mention" class="java.lang.String"/>
+<parameter name="decision" class="java.lang.String"/>
+<parameter name="rang" class="java.lang.String"/>
+<parameter name="credits" class="java.lang.String"/>
+<parameter name="dateEdition" class="java.lang.String"/>
+<parameter name="signataire" class="java.lang.String"/>
+<field name="ue" class="java.lang.String"/>
+<field name="matiere" class="java.lang.String"/>
+<field name="coefficient" class="java.lang.String"/>
+<field name="note" class="java.lang.String"/>
+<field name="moyenneUe" class="java.lang.String"/>
+<field name="credits" class="java.lang.String"/>
+<title><band height="190">
+<textField isBlankWhenNull="true"><reportElement x="0" y="0" width="535" height="26"/><textElement textAlignment="Center" verticalAlignment="Middle"><font fontName="DejaVu Sans" size="16" isBold="true"/></textElement><textFieldExpression><![CDATA[$P{universite}]]></textFieldExpression></textField>
+<textField isBlankWhenNull="true"><reportElement x="0" y="30" width="535" height="26"/><textElement textAlignment="Center" verticalAlignment="Middle"><font fontName="DejaVu Sans" size="14" isBold="true"/></textElement><textFieldExpression><![CDATA[$P{titre}]]></textFieldExpression></textField>
+<textField isBlankWhenNull="true"><reportElement x="0" y="58" width="535" height="18"/><textElement textAlignment="Center" verticalAlignment="Middle"><font fontName="DejaVu Sans" size="10" isBold="false"/></textElement><textFieldExpression><![CDATA["Année académique " + $P{annee}]]></textFieldExpression></textField>
+<staticText><reportElement x="0" y="95" width="100" height="18"/><textElement textAlignment="Left" verticalAlignment="Middle"><font fontName="DejaVu Sans" size="10" isBold="true"/></textElement><text><![CDATA[Étudiant :]]></text></staticText>
+<textField isBlankWhenNull="true"><reportElement x="100" y="95" width="435" height="18"/><textElement textAlignment="Left" verticalAlignment="Middle"><font fontName="DejaVu Sans" size="10" isBold="false"/></textElement><textFieldExpression><![CDATA[$P{etudiantNom}]]></textFieldExpression></textField>
+<staticText><reportElement x="0" y="115" width="100" height="18"/><textElement textAlignment="Left" verticalAlignment="Middle"><font fontName="DejaVu Sans" size="10" isBold="true"/></textElement><text><![CDATA[Matricule :]]></text></staticText>
+<textField isBlankWhenNull="true"><reportElement x="100" y="115" width="435" height="18"/><textElement textAlignment="Left" verticalAlignment="Middle"><font fontName="DejaVu Sans" size="10" isBold="false"/></textElement><textFieldExpression><![CDATA[$P{matricule}]]></textFieldExpression></textField>
+<staticText><reportElement x="0" y="135" width="100" height="18"/><textElement textAlignment="Left" verticalAlignment="Middle"><font fontName="DejaVu Sans" size="10" isBold="true"/></textElement><text><![CDATA[Classe :]]></text></staticText>
+<textField isBlankWhenNull="true"><reportElement x="100" y="135" width="435" height="18"/><textElement textAlignment="Left" verticalAlignment="Middle"><font fontName="DejaVu Sans" size="10" isBold="false"/></textElement><textFieldExpression><![CDATA[$P{classe}]]></textFieldExpression></textField>
+</band></title>
+<columnHeader><band height="24">
+<staticText><reportElement x="0" y="0" width="110" height="24"/><box><pen lineWidth="0.5"/></box><textElement textAlignment="Center" verticalAlignment="Middle"><font fontName="DejaVu Sans" size="9" isBold="true"/></textElement><text><![CDATA[UE]]></text></staticText>
+<staticText><reportElement x="110" y="0" width="215" height="24"/><box><pen lineWidth="0.5"/></box><textElement textAlignment="Center" verticalAlignment="Middle"><font fontName="DejaVu Sans" size="9" isBold="true"/></textElement><text><![CDATA[Matière]]></text></staticText>
+<staticText><reportElement x="325" y="0" width="60" height="24"/><box><pen lineWidth="0.5"/></box><textElement textAlignment="Center" verticalAlignment="Middle"><font fontName="DejaVu Sans" size="9" isBold="true"/></textElement><text><![CDATA[Coef.]]></text></staticText>
+<staticText><reportElement x="385" y="0" width="50" height="24"/><box><pen lineWidth="0.5"/></box><textElement textAlignment="Center" verticalAlignment="Middle"><font fontName="DejaVu Sans" size="9" isBold="true"/></textElement><text><![CDATA[Note /20]]></text></staticText>
+<staticText><reportElement x="435" y="0" width="60" height="24"/><box><pen lineWidth="0.5"/></box><textElement textAlignment="Center" verticalAlignment="Middle"><font fontName="DejaVu Sans" size="9" isBold="true"/></textElement><text><![CDATA[Moy. UE]]></text></staticText>
+<staticText><reportElement x="495" y="0" width="40" height="24"/><box><pen lineWidth="0.5"/></box><textElement textAlignment="Center" verticalAlignment="Middle"><font fontName="DejaVu Sans" size="9" isBold="true"/></textElement><text><![CDATA[Crédits]]></text></staticText>
+</band></columnHeader>
+<detail><band height="20">
+<textField isBlankWhenNull="true"><reportElement x="0" y="0" width="110" height="20"/><box><pen lineWidth="0.5"/></box><textElement textAlignment="Left" verticalAlignment="Middle"><font fontName="DejaVu Sans" size="8" isBold="false"/></textElement><textFieldExpression><![CDATA[$F{ue}]]></textFieldExpression></textField>
+<textField isBlankWhenNull="true"><reportElement x="110" y="0" width="215" height="20"/><box><pen lineWidth="0.5"/></box><textElement textAlignment="Left" verticalAlignment="Middle"><font fontName="DejaVu Sans" size="8" isBold="false"/></textElement><textFieldExpression><![CDATA[$F{matiere}]]></textFieldExpression></textField>
+<textField isBlankWhenNull="true"><reportElement x="325" y="0" width="60" height="20"/><box><pen lineWidth="0.5"/></box><textElement textAlignment="Center" verticalAlignment="Middle"><font fontName="DejaVu Sans" size="8" isBold="false"/></textElement><textFieldExpression><![CDATA[$F{coefficient}]]></textFieldExpression></textField>
+<textField isBlankWhenNull="true"><reportElement x="385" y="0" width="50" height="20"/><box><pen lineWidth="0.5"/></box><textElement textAlignment="Center" verticalAlignment="Middle"><font fontName="DejaVu Sans" size="8" isBold="false"/></textElement><textFieldExpression><![CDATA[$F{note}]]></textFieldExpression></textField>
+<textField isBlankWhenNull="true"><reportElement x="435" y="0" width="60" height="20"/><box><pen lineWidth="0.5"/></box><textElement textAlignment="Center" verticalAlignment="Middle"><font fontName="DejaVu Sans" size="8" isBold="false"/></textElement><textFieldExpression><![CDATA[$F{moyenneUe}]]></textFieldExpression></textField>
+<textField isBlankWhenNull="true"><reportElement x="495" y="0" width="40" height="20"/><box><pen lineWidth="0.5"/></box><textElement textAlignment="Center" verticalAlignment="Middle"><font fontName="DejaVu Sans" size="8" isBold="false"/></textElement><textFieldExpression><![CDATA[$F{credits}]]></textFieldExpression></textField>
+</band></detail>
+<pageFooter><band height="20">
+<textField isBlankWhenNull="true"><reportElement x="0" y="0" width="400" height="16"/><textElement textAlignment="Left" verticalAlignment="Middle"><font fontName="DejaVu Sans" size="8" isBold="false"/></textElement><textFieldExpression><![CDATA["Édité le " + $P{dateEdition}]]></textFieldExpression></textField>
+<textField isBlankWhenNull="true"><reportElement x="435" y="0" width="100" height="16"/><textElement textAlignment="Right" verticalAlignment="Middle"><font fontName="DejaVu Sans" size="8" isBold="false"/></textElement><textFieldExpression><![CDATA["Page " + $V{PAGE_NUMBER}]]></textFieldExpression></textField>
+</band></pageFooter>
+<summary><band height="160">
+<staticText><reportElement x="0" y="15" width="200" height="22"/><textElement textAlignment="Left" verticalAlignment="Middle"><font fontName="DejaVu Sans" size="11" isBold="true"/></textElement><text><![CDATA[Moyenne générale :]]></text></staticText>
+<textField isBlankWhenNull="true"><reportElement x="200" y="15" width="335" height="22"/><textElement textAlignment="Left" verticalAlignment="Middle"><font fontName="DejaVu Sans" size="11" isBold="true"/></textElement><textFieldExpression><![CDATA[$P{moyenne} + " / 20"]]></textFieldExpression></textField>
+<staticText><reportElement x="0" y="40" width="200" height="22"/><textElement textAlignment="Left" verticalAlignment="Middle"><font fontName="DejaVu Sans" size="10" isBold="true"/></textElement><text><![CDATA[Crédits validés :]]></text></staticText>
+<textField isBlankWhenNull="true"><reportElement x="200" y="40" width="335" height="22"/><textElement textAlignment="Left" verticalAlignment="Middle"><font fontName="DejaVu Sans" size="10" isBold="false"/></textElement><textFieldExpression><![CDATA[$P{credits}]]></textFieldExpression></textField>
+<staticText><reportElement x="0" y="62" width="200" height="22"/><textElement textAlignment="Left" verticalAlignment="Middle"><font fontName="DejaVu Sans" size="10" isBold="true"/></textElement><text><![CDATA[Mention :]]></text></staticText>
+<textField isBlankWhenNull="true"><reportElement x="200" y="62" width="335" height="22"/><textElement textAlignment="Left" verticalAlignment="Middle"><font fontName="DejaVu Sans" size="10" isBold="false"/></textElement><textFieldExpression><![CDATA[$P{mention}]]></textFieldExpression></textField>
+<staticText><reportElement x="0" y="84" width="200" height="22"/><textElement textAlignment="Left" verticalAlignment="Middle"><font fontName="DejaVu Sans" size="10" isBold="true"/></textElement><text><![CDATA[Rang :]]></text></staticText>
+<textField isBlankWhenNull="true"><reportElement x="200" y="84" width="335" height="22"/><textElement textAlignment="Left" verticalAlignment="Middle"><font fontName="DejaVu Sans" size="10" isBold="false"/></textElement><textFieldExpression><![CDATA[$P{rang}]]></textFieldExpression></textField>
+<staticText><reportElement x="0" y="106" width="200" height="22"/><textElement textAlignment="Left" verticalAlignment="Middle"><font fontName="DejaVu Sans" size="11" isBold="true"/></textElement><text><![CDATA[Décision du jury :]]></text></staticText>
+<textField isBlankWhenNull="true"><reportElement x="200" y="106" width="335" height="22"/><textElement textAlignment="Left" verticalAlignment="Middle"><font fontName="DejaVu Sans" size="11" isBold="true"/></textElement><textFieldExpression><![CDATA[$P{decision}]]></textFieldExpression></textField>
+<textField isBlankWhenNull="true"><reportElement x="300" y="135" width="235" height="20"/><textElement textAlignment="Right" verticalAlignment="Middle"><font fontName="DejaVu Sans" size="9" isBold="false"/></textElement><textFieldExpression><![CDATA[$P{signataire}]]></textFieldExpression></textField>
+</band></summary>
+</jasperReport>

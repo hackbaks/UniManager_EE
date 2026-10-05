@@ -1,0 +1,15 @@
+# PostgreSQL de développement pour UniManager EE
+services:
+  postgres:
+    image: postgres:16
+    container_name: unimanager-db
+    environment:
+      POSTGRES_DB: unimanager
+      POSTGRES_USER: unimanager
+      POSTGRES_PASSWORD: unimanager
+    ports:
+      - "5432:5432"
+    volumes:
+      - unimanager-pgdata:/var/lib/postgresql/data
+volumes:
+  unimanager-pgdata:

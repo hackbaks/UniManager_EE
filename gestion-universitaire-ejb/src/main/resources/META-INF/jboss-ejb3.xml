@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- Rattache tous les EJB au domaine de sécurité Elytron "UniManagerDomain"
+     (voir wildfly/setup-wildfly.cli : ejb3 application-security-domain). -->
+<jboss:ejb-jar xmlns:jboss="http://www.jboss.com/xml/ns/javaee"
+               xmlns="http://java.sun.com/xml/ns/javaee"
+               xmlns:s="urn:security:2.0"
+               version="3.1" impl-version="2.0">
+    <assembly-descriptor>
+        <s:security>
+            <ejb-name>*</ejb-name>
+            <s:security-domain>UniManagerDomain</s:security-domain>
+        </s:security>
+    </assembly-descriptor>
+</jboss:ejb-jar>

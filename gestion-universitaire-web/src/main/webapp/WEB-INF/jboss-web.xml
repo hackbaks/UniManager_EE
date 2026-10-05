@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- Rattache la webapp au domaine Elytron "UniManagerDomain" (undertow application-security-domain). -->
+<jboss-web xmlns="http://www.jboss.com/xml/ns/javaee">
+    <security-domain>UniManagerDomain</security-domain>
+</jboss-web>

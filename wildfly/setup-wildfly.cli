@@ -1,0 +1,84 @@
+# ============================================================================
+# UniManager EE — configuration de WildFly 37 (profil standalone-full.xml)
+#
+# Usage (serveur ARRÊTÉ, configuration hors-ligne) :
+#   export PG_DRIVER_JAR=/chemin/postgresql-42.7.x.jar
+#   export DB_HOST=localhost DB_PORT=5432 DB_NAME=unimanager DB_USER=unimanager DB_PASSWORD=...
+#   $WILDFLY_HOME/bin/jboss-cli.sh --file=wildfly/setup-wildfly.cli
+#
+# Variables optionnelles : SMTP_HOST, SMTP_PORT, SMTP_USER, SMTP_PASSWORD, MAIL_FROM
+# Les mots de passe sont stockés comme expressions ${env.XXX} : ils sont lus
+# dans l'environnement au démarrage du serveur, pas écrits en clair dans le XML.
+# ============================================================================
+
+# --- 1. Driver JDBC PostgreSQL (module JBoss) ---------------------------------
+module add --name=org.postgresql --resources=${env.PG_DRIVER_JAR} --dependencies=jakarta.transaction.api
+
+embed-server --server-config=standalone-full.xml --std-out=echo
+
+batch
+
+# --- 2. Driver + Datasource + pool de connexions -----------------------------
+/subsystem=datasources/jdbc-driver=postgresql:add(driver-name=postgresql, driver-module-name=org.postgresql, driver-xa-datasource-class-name=org.postgresql.xa.PGXADataSource)
+
+data-source add --name=UniManagerDS \
+    --jndi-name=java:jboss/datasources/UniManagerDS \
+    --driver-name=postgresql \
+    --connection-url=jdbc:postgresql://${env.DB_HOST:localhost}:${env.DB_PORT:5432}/${env.DB_NAME:unimanager} \
+    --user-name=${env.DB_USER:unimanager} \
+    --password=${env.DB_PASSWORD:unimanager} \
+    --use-ccm=true --jta=true \
+    --min-pool-size=5 --initial-pool-size=5 --max-pool-size=30 --pool-prefill=true \
+    --blocking-timeout-wait-millis=5000 --idle-timeout-minutes=5 \
+    --background-validation=true --background-validation-millis=60000 \
+    --valid-connection-checker-class-name=org.jboss.jca.adapters.jdbc.extensions.postgres.PostgreSQLValidConnectionChecker \
+    --exception-sorter-class-name=org.jboss.jca.adapters.jdbc.extensions.postgres.PostgreSQLExceptionSorter \
+    --statistics-enabled=true
+
+# --- 3. Sécurité Elytron : jdbc-realm + mots de passe BCrypt ------------------
+# Colonne utilisateur.mot_de_passe = hash BCrypt "$2a$12$..." (format modular-crypt).
+# Les rôles viennent de role / utilisateur_role et sont exposés comme attribut "Roles".
+/subsystem=elytron/jdbc-realm=UniManagerRealm:add( \
+    principal-query=[ \
+      {sql="SELECT mot_de_passe FROM utilisateur WHERE login = ? AND actif = true", data-source=UniManagerDS, \
+       modular-crypt-mapper={password-index=1}}, \
+      {sql="SELECT r.code FROM role r JOIN utilisateur_role ur ON ur.role_id = r.id JOIN utilisateur u ON u.id = ur.utilisateur_id WHERE u.login = ?", \
+       data-source=UniManagerDS, attribute-mapping=[{index=1, to=Roles}]} \
+    ])
+
+/subsystem=elytron/simple-role-decoder=UniManagerRoleDecoder:add(attribute=Roles)
+
+/subsystem=elytron/security-domain=UniManagerDomain:add( \
+    default-realm=UniManagerRealm, permission-mapper=default-permission-mapper, \
+    realms=[{realm=UniManagerRealm, role-decoder=UniManagerRoleDecoder}])
+
+/subsystem=elytron/http-authentication-factory=UniManagerHttpAuth:add( \
+    http-server-mechanism-factory=global, security-domain=UniManagerDomain, \
+    mechanism-configurations=[{mechanism-name=FORM}])
+
+# Rattachement des applications au domaine : web (jboss-web.xml) et EJB (jboss-ejb3.xml)
+/subsystem=undertow/application-security-domain=UniManagerDomain:add(http-authentication-factory=UniManagerHttpAuth)
+/subsystem=ejb3/application-security-domain=UniManagerDomain:add(security-domain=UniManagerDomain)
+
+# --- 4. JMS (ActiveMQ Artemis embarqué) --------------------------------------
+# File des bulletins (génération PDF), topic des notifications email
+/subsystem=messaging-activemq/server=default/jms-queue=BulletinQueue:add(entries=[java:/jms/queue/BulletinQueue, java:jboss/exported/jms/queue/BulletinQueue], durable=true)
+/subsystem=messaging-activemq/server=default/jms-topic=NotificationTopic:add(entries=[java:/jms/topic/NotificationTopic, java:jboss/exported/jms/topic/NotificationTopic])
+# Redistribution : 5 tentatives espacées de 5 s, puis dead-letter queue
+/subsystem=messaging-activemq/server=default/address-setting=jms.queue.BulletinQueue:add(dead-letter-address=jms.queue.DLQ, expiry-address=jms.queue.ExpiryQueue, max-delivery-attempts=5, redelivery-delay=5000)
+
+# --- 5. Pools EJB (Stateless et MDB) -----------------------------------------
+# (derive-size, défini par défaut, est incompatible avec max-pool-size : on le retire d'abord)
+/subsystem=ejb3/strict-max-bean-instance-pool=slsb-strict-max-pool:undefine-attribute(name=derive-size)
+/subsystem=ejb3/strict-max-bean-instance-pool=slsb-strict-max-pool:write-attribute(name=max-pool-size, value=40)
+/subsystem=ejb3/strict-max-bean-instance-pool=mdb-strict-max-pool:undefine-attribute(name=derive-size)
+/subsystem=ejb3/strict-max-bean-instance-pool=mdb-strict-max-pool:write-attribute(name=max-pool-size, value=10)
+
+# --- 6. Session mail (JavaMail) -----------------------------------------------
+/socket-binding-group=standard-sockets/remote-destination-outbound-socket-binding=unimanager-smtp:add(host=${env.SMTP_HOST:localhost}, port=${env.SMTP_PORT:25})
+/subsystem=mail/mail-session=UniManagerMail:add(jndi-name=java:jboss/mail/UniManager, from=${env.MAIL_FROM:no-reply@unimanager.local})
+/subsystem=mail/mail-session=UniManagerMail/server=smtp:add(outbound-socket-binding-ref=unimanager-smtp)
+
+run-batch
+
+stop-embedded-server
