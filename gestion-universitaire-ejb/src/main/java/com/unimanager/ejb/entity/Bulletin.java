@@ -10,7 +10,7 @@ import java.time.LocalDateTime;
 /** Résultat annuel d'un étudiant, créé lors de la validation par le Directeur des Études. */
 @Entity
 @Table(name = "bulletin",
-        uniqueConstraints = @UniqueConstraint(name = "uk_bulletin_etudiant_annee", columnNames = {"etudiant_id", "annee_academique"}))
+        uniqueConstraints = @UniqueConstraint(name = "uk_bulletin_etudiant_annee_type", columnNames = {"etudiant_id", "annee_academique", "type", "semestre", "session"}))
 @Getter
 @Setter
 public class Bulletin extends BaseEntity {
@@ -26,6 +26,18 @@ public class Bulletin extends BaseEntity {
 
     @Column(name = "annee_academique", nullable = false, length = 9)
     private String anneeAcademique;
+
+    @Enumerated(EnumType.STRING)
+    @Column(nullable = false, length = 12)
+    private TypeBulletin type = TypeBulletin.ANNUEL;
+
+    /** Numéro de semestre pour un bulletin semestriel, 0 pour un bulletin annuel. */
+    @Column(nullable = false)
+    private int semestre;
+
+    @Enumerated(EnumType.STRING)
+    @Column(nullable = false, length = 12)
+    private SessionNote session = SessionNote.NORMALE;
 
     @Column(name = "moyenne_generale", nullable = false, precision = 5, scale = 2)
     private BigDecimal moyenneGenerale;

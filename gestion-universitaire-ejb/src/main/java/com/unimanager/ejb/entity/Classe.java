@@ -6,6 +6,8 @@ import jakarta.validation.constraints.NotNull;
 import lombok.Getter;
 import lombok.Setter;
 
+import java.math.BigDecimal;
+
 @Entity
 @Table(name = "classe")
 @Getter
@@ -21,9 +23,18 @@ public class Classe extends BaseEntity {
     @Column(nullable = false, length = 150)
     private String libelle;
 
-    /** Niveau : L1, L2, L3, M1, M2... */
-    @Column(length = 10)
-    private String niveau;
+    @NotNull
+    @ManyToOne(optional = false)
+    @JoinColumn(name = "niveau_id", nullable = false)
+    private Niveau niveau;
+
+    /** Frais d'inscription propres à la classe ; null = valeur par défaut des paramètres système. */
+    @Column(name = "frais_inscription", precision = 12, scale = 2)
+    private BigDecimal fraisInscription;
+
+    /** Frais de scolarité propres à la classe ; null = valeur par défaut des paramètres système. */
+    @Column(name = "frais_scolarite", precision = 12, scale = 2)
+    private BigDecimal fraisScolarite;
 
     @NotNull
     @ManyToOne(optional = false)

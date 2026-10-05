@@ -8,8 +8,11 @@ import com.unimanager.ejb.dto.LigneBulletin;
 import com.unimanager.ejb.dto.ResultatEtudiant;
 import com.unimanager.ejb.entity.Bulletin;
 import com.unimanager.ejb.entity.Inscription;
+import com.unimanager.ejb.entity.SessionNote;
+import com.unimanager.ejb.entity.TypeBulletin;
 import com.unimanager.ejb.entity.Paiement;
 import com.unimanager.ejb.report.PdfGenerator;
+import com.unimanager.ejb.report.TableExport;
 import com.unimanager.ejb.calcul.MoyenneCalculator.MatiereInput;
 import com.unimanager.ejb.calcul.MoyenneCalculator.UeResultat;
 import jakarta.annotation.security.PermitAll;
@@ -43,18 +46,32 @@ public class ReportService {
     @Inject
     private ConfigurationSystem config;
 
+    /** Bulletin semestriel ou annuel selon le type du bulletin. */
     public byte[] bulletinPdf(Long bulletinId) {
-        return document(bulletinId, "BULLETIN DE NOTES");
-    }
-
-    public byte[] relevePdf(Long bulletinId) {
-        return document(bulletinId, "RELEVÉ DE NOTES");
-    }
-
-    private byte[] document(Long bulletinId, String titre) {
         Bulletin b = bulletinDao.require(bulletinId);
+        String titre = b.getType() == TypeBulletin.SEMESTRIEL
+                ? "BULLETIN SEMESTRIEL — SEMESTRE " + b.getSemestre() : "BULLETIN ANNUEL";
+        return document(b, titre);
+    }
+
+    /** Relevé de notes de l'année (tous semestres) pour la session du bulletin. */
+    public byte[] relevePdf(Long bulletinId) {
+        Bulletin b = bulletinDao.require(bulletinId);
+        // le relevé porte sur l'année complète : on s'appuie sur le bulletin annuel de la même session
+        Bulletin annuel = bulletinDao.findByEtudiantAnnee(b.getEtudiant().getId(), b.getAnneeAcademique()).stream()
+                .filter(x -> x.getType() == TypeBulletin.ANNUEL && x.getSession() == b.getSession())
+                .findFirst().orElse(b);
+        return document(annuel, "RELEVÉ DE NOTES");
+    }
+
+    private byte[] document(Bulletin b, String titre) {
+        if (b.getSession() == SessionNote.RATTRAPAGE) {
+            titre += " — SESSION DE RATTRAPAGE";
+        }
         // les notes sont verrouillées après validation : le recalcul redonne les mêmes valeurs
-        ResultatEtudiant r = calcul.pourEtudiant(b.getEtudiant().getId(), b.getAnneeAcademique());
+        boolean releve = titre.startsWith("RELEVÉ");
+        ResultatEtudiant r = calcul.pourEtudiant(b.getEtudiant().getId(), b.getAnneeAcademique(), b.getSession(),
+                releve ? 0 : b.getSemestre());
 
         List<LigneBulletin> lignes = new ArrayList<>();
         for (UeResultat ue : r.getCalcul().getUes()) {
@@ -73,9 +90,9 @@ public class ReportService {
         p.put("matricule", b.getEtudiant().getMatricule());
         p.put("classe", b.getClasse().getLibelle());
         p.put("annee", b.getAnneeAcademique());
-        p.put("moyenne", b.getMoyenneGenerale().toPlainString());
+        p.put("moyenne", releve ? r.getCalcul().getMoyenneGenerale().toPlainString() : b.getMoyenneGenerale().toPlainString());
         p.put("mention", b.getMention());
-        p.put("decision", b.getDecision().name());
+        p.put("decision", b.getDecision().getLibelle());
         p.put("rang", b.getRang() + " / " + b.getEffectif());
         p.put("credits", b.getCreditsValides() + " / " + b.getCreditsTotal());
         p.put("dateEdition", LocalDate.now().format(DATE));
@@ -97,11 +114,13 @@ public class ReportService {
         p.put("matricule", pay.getEtudiant().getMatricule());
         p.put("motif", pay.getMotif().name());
         p.put("mode", pay.getMode().name());
-        p.put("montant", pay.getMontant().toPlainString());
+        p.put("tranche", "Versement n°" + pay.getTranche());
+        p.put("montantTotal", TableExport.montant(du));
+        p.put("montant", TableExport.montant(pay.getMontant()));
         p.put("devise", config.devise());
         p.put("annee", pay.getAnneeAcademique());
-        p.put("totalPaye", paye.toPlainString());
-        p.put("solde", du.subtract(paye).max(BigDecimal.ZERO).toPlainString());
+        p.put("totalPaye", TableExport.montant(paye));
+        p.put("solde", TableExport.montant(du.subtract(paye).max(BigDecimal.ZERO)));
         p.put("caissier", pay.getEnregistrePar());
         return PdfGenerator.recu(p);
     }

@@ -27,6 +27,10 @@ public class Paiement extends BaseEntity {
     @Column(nullable = false, precision = 12, scale = 2)
     private BigDecimal montant;
 
+    /** Numéro du versement pour cet étudiant et cette année (1, 2, 3...). */
+    @Column(nullable = false)
+    private int tranche = 1;
+
     @Enumerated(EnumType.STRING)
     @Column(nullable = false, length = 20)
     private MotifPaiement motif = MotifPaiement.SCOLARITE;

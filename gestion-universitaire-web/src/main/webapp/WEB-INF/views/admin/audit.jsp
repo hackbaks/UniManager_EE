@@ -8,14 +8,15 @@
     <button type="submit">Filtrer</button>
   </form>
   <table>
-    <tr><th>Quand</th><th>Qui</th><th>Action</th><th>Objet</th><th>Détails</th></tr>
+    <tr><th>Date et heure</th><th>Utilisateur</th><th>Action</th><th>Objet</th><th>Ancienne valeur</th><th>Nouvelle valeur</th></tr>
     <c:forEach var="l" items="${logs}">
       <tr>
         <td>${u:datetime(l.dateAction)}</td>
         <td><c:out value="${l.utilisateur}"/></td>
         <td><c:out value="${l.action}"/></td>
-        <td><c:out value="${l.entite}"/> <c:out value="${l.entiteId}"/></td>
-        <td><c:out value="${l.details}"/></td>
+        <td><c:out value="${l.details}"/><br><span class="muted"><c:out value="${l.entite}"/> <c:out value="${l.entiteId}"/></span></td>
+        <td><c:out value="${l.ancienneValeur}"/></td>
+        <td><c:out value="${l.nouvelleValeur}"/></td>
       </tr>
     </c:forEach>
   </table>

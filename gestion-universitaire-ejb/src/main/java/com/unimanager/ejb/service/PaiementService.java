@@ -31,6 +31,14 @@ public class PaiementService {
         BigDecimal reste;
     }
 
+    /** Ligne de l'échéancier : un versement, le cumul payé et le reste dû après ce versement. */
+    @Value
+    public static class Versement {
+        Paiement paiement;
+        BigDecimal cumul;
+        BigDecimal reste;
+    }
+
     @Inject
     private PaiementDao paiementDao;
     @Inject
@@ -73,12 +81,16 @@ public class PaiementService {
         p.setMode(mode);
         p.setEnregistrePar(identite.login());
         p.setReference(genererReference());
+        p.setTranche(paiementDao.countByEtudiantAnnee(etudiantId, annee) + 1);
         paiementDao.save(p);
 
-        notifications.notifier(NotificationService.TYPE_RECU_PAIEMENT, etudiant.getEmail(),
+        Solde apres = calculerSolde(etudiantId, annee);
+        notifications.notifier(NotificationService.TYPE_RECU_PAIEMENT,
+                etudiant.getUtilisateur() == null ? null : etudiant.getUtilisateur().getLogin(), etudiant.getEmail(),
                 "UniManager — reçu de paiement " + p.getReference(),
-                "Bonjour " + etudiant.getNomComplet() + ",\n\nNous avons bien reçu votre paiement de " + p.getMontant()
-                        + " " + config.devise() + " (" + motif + ").\nRéférence : " + p.getReference()
+                "Bonjour " + etudiant.getNomComplet() + ",\n\nNous avons bien reçu votre versement n°" + p.getTranche()
+                        + " de " + p.getMontant() + " " + config.devise() + " (" + motif + ").\nReste à payer : "
+                        + apres.getReste() + " " + config.devise() + "\nRéférence : " + p.getReference()
                         + "\nVotre reçu est joint à ce message.\n\nLa Comptabilité", p.getId());
         audit.log("PAIEMENT_ENREGISTRE", "Paiement", p.getId(),
                 p.getReference() + " " + p.getMontant() + " " + config.devise() + " pour " + etudiant.getMatricule());
@@ -90,6 +102,21 @@ public class PaiementService {
     public List<Paiement> historique(Long etudiantId) {
         identite.verifierAccesEtudiant(etudiantId);
         return paiementDao.findByEtudiant(etudiantId);
+    }
+
+    /** Échéancier de l'année courante : versements successifs, cumul et reste (ex. 500 000 - 200 000 - 150 000 = 150 000). */
+    @RolesAllowed({Roles.COMPTABLE, Roles.ADMIN, Roles.DIRECTEUR, Roles.ETUDIANT})
+    public List<Versement> echeancier(Long etudiantId) {
+        identite.verifierAccesEtudiant(etudiantId);
+        String annee = config.anneeAcademique();
+        BigDecimal du = calculerSolde(etudiantId, annee).getDu();
+        BigDecimal cumul = BigDecimal.ZERO;
+        List<Versement> lignes = new java.util.ArrayList<>();
+        for (Paiement p : paiementDao.findByEtudiantAnneeAsc(etudiantId, annee)) {
+            cumul = cumul.add(p.getMontant());
+            lignes.add(new Versement(p, cumul, du.subtract(cumul).max(BigDecimal.ZERO)));
+        }
+        return lignes;
     }
 
     @RolesAllowed({Roles.COMPTABLE, Roles.ADMIN})

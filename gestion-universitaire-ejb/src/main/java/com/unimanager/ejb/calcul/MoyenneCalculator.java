@@ -22,6 +22,26 @@ public final class MoyenneCalculator {
     private MoyenneCalculator() {
     }
 
+    /**
+     * Règles de décision (paramétrables dans les paramètres système) :
+     * <ul>
+     *   <li>moyenne >= seuilValidation et tous les crédits validés : <b>Admis</b></li>
+     *   <li>moyenne >= seuilValidation et crédits validés >= pourcentageCreditsDette % : <b>Admis avec dette</b></li>
+     *   <li>moyenne >= seuilValidation mais trop peu de crédits, ou moyenne >= seuilRedoublement : <b>Redouble</b></li>
+     *   <li>moyenne < seuilRedoublement : <b>Ajourné</b></li>
+     * </ul>
+     */
+    @Value
+    public static class Regles {
+        BigDecimal seuilValidation;
+        BigDecimal seuilRedoublement;
+        int pourcentageCreditsDette;
+
+        public static Regles parDefaut() {
+            return new Regles(BigDecimal.TEN, new BigDecimal("8"), 75);
+        }
+    }
+
     @Value
     public static class MatiereInput {
         String code;
@@ -64,6 +84,11 @@ public final class MoyenneCalculator {
     }
 
     public static Resultat calculer(List<UeInput> ues, BigDecimal seuil) {
+        return calculer(ues, new Regles(seuil, Regles.parDefaut().getSeuilRedoublement(), Regles.parDefaut().getPourcentageCreditsDette()));
+    }
+
+    public static Resultat calculer(List<UeInput> ues, Regles regles) {
+        BigDecimal seuil = regles.getSeuilValidation();
         List<UeResultat> resultats = new ArrayList<>();
         BigDecimal sommePonderee = BigDecimal.ZERO;
         int creditsTotal = 0;
@@ -103,8 +128,19 @@ public final class MoyenneCalculator {
             return new Resultat(null, creditsValides, creditsTotal, false, Decision.INCOMPLET, null, resultats);
         }
         BigDecimal moyenneGenerale = sommePonderee.divide(BigDecimal.valueOf(creditsTotal), 2, RoundingMode.HALF_UP);
-        Decision decision = moyenneGenerale.compareTo(seuil) >= 0 ? Decision.ADMIS : Decision.AJOURNE;
+        Decision decision = decider(moyenneGenerale, creditsValides, creditsTotal, regles);
         return new Resultat(moyenneGenerale, creditsValides, creditsTotal, true, decision, mention(moyenneGenerale), resultats);
+    }
+
+    public static Decision decider(BigDecimal moyenne, int creditsValides, int creditsTotal, Regles r) {
+        if (moyenne.compareTo(r.getSeuilValidation()) >= 0) {
+            if (creditsValides >= creditsTotal) {
+                return Decision.ADMIS;
+            }
+            return creditsValides * 100 >= r.getPourcentageCreditsDette() * creditsTotal
+                    ? Decision.ADMIS_AVEC_DETTE : Decision.REDOUBLE;
+        }
+        return moyenne.compareTo(r.getSeuilRedoublement()) >= 0 ? Decision.REDOUBLE : Decision.AJOURNE;
     }
 
     public static String mention(BigDecimal moyenne) {

@@ -82,6 +82,19 @@
         <auth-constraint><role-name>ETUDIANT</role-name></auth-constraint>
     </security-constraint>
 
+    <security-constraint>
+        <web-resource-collection>
+            <web-resource-name>Rapports</web-resource-name>
+            <url-pattern>/rapports/*</url-pattern>
+        </web-resource-collection>
+        <auth-constraint>
+            <role-name>ADMIN</role-name>
+            <role-name>SCOLARITE</role-name>
+            <role-name>COMPTABLE</role-name>
+            <role-name>DIRECTEUR</role-name>
+        </auth-constraint>
+    </security-constraint>
+
     <login-config>
         <auth-method>FORM</auth-method>
         <realm-name>UniManager</realm-name>

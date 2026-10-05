@@ -1,181 +1,392 @@
 # Test de fumée de bout en bout (serveur WildFly démarré, EAR déployé, compte admin par défaut).
-# Usage : python3 tests/e2e_smoke.py   (URL : variable B ci-dessous)
-# Crée des comptes/données aléatoires (suffixe horaire) : à utiliser sur une base de développement.
-import urllib.request, urllib.parse, http.cookiejar, re, json, sys, time, html
+# Usage : python3 tests/e2e_smoke.py
+#   variables : BASE_URL (défaut http://localhost:8080/unimanager), ADMIN_PASSWORD, MAIL_DIR (dossier d'un SMTP de capture, optionnel)
+# Crée des comptes/données avec un suffixe horaire : à utiliser sur une base de développement.
+import glob, html, http.cookiejar, io, json, os, re, struct, subprocess, sys, time, urllib.error, urllib.parse, urllib.request, zlib
 
-B = "http://localhost:8080/unimanager"
+B = os.environ.get("BASE_URL", "http://localhost:8080/unimanager")
+ADMIN_PWD = os.environ.get("ADMIN_PASSWORD", "Admin@2025!")
+MAIL_DIR = os.environ.get("MAIL_DIR")
+SAVE_DIR = os.environ.get("SAVE_DIR")  # si défini : enregistre quelques PDF pour contrôle visuel
+
+
+class NoRedirect(urllib.request.HTTPRedirectHandler):
+    def redirect_request(self, *a, **k):
+        return None
+
 
 class Client:
     def __init__(self):
         self.cj = http.cookiejar.CookieJar()
         self.op = urllib.request.build_opener(urllib.request.HTTPCookieProcessor(self.cj), NoRedirect())
+
     def req(self, method, path, data=None, headers=None, raw=False):
         h = dict(headers or {})
         body = None
         if isinstance(data, dict):
-            body = urllib.parse.urlencode(data, doseq=True).encode(); h.setdefault("Content-Type", "application/x-www-form-urlencoded")
+            body = urllib.parse.urlencode(data, doseq=True).encode()
+            h.setdefault("Content-Type", "application/x-www-form-urlencoded")
         elif isinstance(data, (str, bytes)):
             body = data.encode() if isinstance(data, str) else data
-        r = urllib.request.Request(B + path, data=body, headers=h, method=method)
         try:
-            resp = self.op.open(r)
+            resp = self.op.open(urllib.request.Request(B + path, data=body, headers=h, method=method))
         except urllib.error.HTTPError as e:
             resp = e
         content = resp.read()
-        if raw: return resp.status, content, resp.headers
+        if raw:
+            return resp.status, content, resp.headers
         return resp.status, content.decode("utf-8", "replace"), resp.headers
+
     def csrf(self):
         s, t, _ = self.req("GET", "/app/profil")
         return re.search(r'name="_csrf" value="([0-9a-f]+)"', t).group(1)
+
     def login(self, user, pwd):
         self.req("GET", "/login")
         s, t, h = self.req("POST", "/login", {"login": user, "motDePasse": pwd})
         assert s == 302 and "error" not in h.get("Location", ""), (user, s, h.get("Location"))
         return self
+
     def post(self, path, data):
-        d = dict(data); d["_csrf"] = self.csrf()
+        d = dict(data)
+        d["_csrf"] = self.csrf()
         s, t, h = self.req("POST", path, d)
         return s, h.get("Location")
+
+    def upload(self, path, fields, filename, content, ctype):
+        boundary = "----e2e" + str(time.time_ns())
+        parts = []
+        for k, v in fields.items():
+            parts.append(f'--{boundary}\r\nContent-Disposition: form-data; name="{k}"\r\n\r\n{v}\r\n'.encode())
+        parts.append(f'--{boundary}\r\nContent-Disposition: form-data; name="photo"; filename="{filename}"\r\nContent-Type: {ctype}\r\n\r\n'.encode() + content + b"\r\n")
+        parts.append(f"--{boundary}--\r\n".encode())
+        s, t, h = self.req("POST", path + "?_csrf=" + self.csrf(), b"".join(parts), {"Content-Type": "multipart/form-data; boundary=" + boundary})
+        return s
+
     def api(self, method, path, obj=None, raw=False):
         h = {"X-Requested-With": "x", "Accept": "*/*" if raw else "application/json"}
         body = None
         if obj is not None:
-            body = json.dumps(obj); h["Content-Type"] = "application/json"
+            body = json.dumps(obj)
+            h["Content-Type"] = "application/json"
         s, t, hd = self.req(method, "/api" + path, body, h, raw)
-        if raw: return s, t, hd
-        try: return s, json.loads(t) if t else None
-        except Exception: return s, t
+        if raw:
+            return s, t, hd
+        try:
+            return s, json.loads(t) if t else None
+        except Exception:
+            return s, t
 
-class NoRedirect(urllib.request.HTTPRedirectHandler):
-    def redirect_request(self, *a, **k): return None
 
 def flash(c, path):
     s, t, _ = c.req("GET", path)
     m = re.search(r'class="alert alert-(\w+)">(.*?)</div>', t, re.S)
     return (m.group(1), html.unescape(m.group(2).strip())) if m else None
 
+
 def check(label, cond, extra=""):
-    print(("OK   " if cond else "FAIL ") + label + (" " + str(extra) if extra and not cond else ""))
-    if not cond: check.fails += 1
+    print(("OK   " if cond else "FAIL ") + label + ((" " + str(extra)[:300]) if extra and not cond else ""))
+    if not cond:
+        check.fails += 1
+
+
 check.fails = 0
 
+
+def png():
+    def chunk(t, d):
+        c = struct.pack(">I", len(d)) + t + d
+        return c + struct.pack(">I", zlib.crc32(t + d) & 0xffffffff)
+    raw = b"\x00\xff\x00\x00"
+    return b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", struct.pack(">IIBBBBB", 1, 1, 8, 2, 0, 0, 0)) + chunk(b"IDAT", zlib.compress(raw)) + chunk(b"IEND", b"")
+
+
+def pdf_text(data):
+    try:
+        return subprocess.run(["pdftotext", "-layout", "-", "-"], input=data, capture_output=True, timeout=20).stdout.decode("utf-8", "replace")
+    except Exception:
+        return ""
+
+
 SUF = str(int(time.time()))[-6:]
-admin = Client().login("admin", "Admin@2025!")
-# --- 1. admin crée les comptes ------------------------------------------------
-for login, role in [("scol", "SCOLARITE"), ("compta", "COMPTABLE"), ("dir", "DIRECTEUR"), ("ens", "ENSEIGNANT")]:
-    s, loc = admin.post("/admin/utilisateurs", {"action": "creer", "login": login + SUF, "nomComplet": "Test " + role.title(),
-                        "email": login + "@test.local", "motDePasse": "Passw0rd!" + SUF, "roles": [role]})
+admin = Client().login("admin", ADMIN_PWD)
+
+# ============ 1. Utilisateurs et rôles =====================================================
+for login, role in [("scol", "SCOLARITE"), ("compta", "COMPTABLE"), ("dir", "DIRECTEUR"), ("ens", "ENSEIGNANT"), ("ens2", "ENSEIGNANT")]:
+    s, _ = admin.post("/admin/utilisateurs", {"action": "creer", "login": login + SUF, "nomComplet": "Test " + ("Enseignant" if "ens" in login else role.title()),
+                      "email": login + "@test.local", "motDePasse": "Passw0rd!" + SUF, "roles": [role]})
     check("création compte " + role, s == 302, flash(admin, "/admin/utilisateurs"))
 pw = "Passw0rd!" + SUF
 scol = Client().login("scol" + SUF, pw); compta = Client().login("compta" + SUF, pw)
-dire = Client().login("dir" + SUF, pw); ens = Client().login("ens" + SUF, pw)
+dire = Client().login("dir" + SUF, pw); ens = Client().login("ens" + SUF, pw); ens2 = Client().login("ens2" + SUF, pw)
+s, t, _ = admin.req("GET", "/admin/utilisateurs")
+uid = re.search(r'<td>scol' + SUF + r'</td>.*?name="id" value="(\d+)"', t, re.S).group(1)
+admin.post("/admin/utilisateurs", {"action": "activer", "id": uid, "actif": "false"})
+s, _, h = Client().req("POST", "/login", {"login": "scol" + SUF, "motDePasse": pw})
+check("compte désactivé : connexion refusée", "error" in (h.get("Location") or ""), h.get("Location"))
+admin.post("/admin/utilisateurs", {"action": "activer", "id": uid, "actif": "true"})
+scol = Client().login("scol" + SUF, pw)
 
-# --- 2. directeur : référentiel -----------------------------------------------
+# ============ 2. Filières, niveaux, classes, UE, matières, enseignants =====================
 dire.post("/directeur/referentiel", {"action": "filiere", "code": "INFO" + SUF, "libelle": "Informatique"})
 s, t, _ = dire.req("GET", "/directeur/referentiel")
 fil = re.search(r'<option value="(\d+)">INFO' + SUF, t).group(1)
-dire.post("/directeur/referentiel", {"action": "classe", "code": "L1-" + SUF, "libelle": "Licence 1 Info", "niveau": "L1", "filiereId": fil})
+niveaux_ok = all(re.search(r"<td>%s</td>" % n, t) for n in ["L1", "L2", "L3", "M1", "M2"])
+check("niveaux L1..M2 présents", niveaux_ok)
+niv = re.search(r'<option value="(\d+)">L1</option>', t).group(1)
+dire.post("/directeur/referentiel", {"action": "classe", "code": "L1-" + SUF, "libelle": "Licence 1 Info", "niveauId": niv, "filiereId": fil, "fraisInscription": "50000", "fraisScolarite": "450000"})
+dire.post("/directeur/referentiel", {"action": "classe", "code": "L1B-" + SUF, "libelle": "Licence 1 Info groupe B", "niveauId": niv, "filiereId": fil})
 s, t, _ = dire.req("GET", "/directeur/referentiel")
-cls = re.search(r'<option value="(\d+)">L1-' + SUF, t).group(1)
-dire.post("/directeur/referentiel", {"action": "ue", "code": "UE1-" + SUF, "intitule": "Programmation", "credits": 4, "semestre": 1, "classeId": cls})
-dire.post("/directeur/referentiel", {"action": "ue", "code": "UE2-" + SUF, "intitule": "Mathématiques", "credits": 2, "semestre": 1, "classeId": cls})
+cls = re.search(r'<option value="(\d+)">L1-' + SUF + "</option>", t).group(1)
+clsB = re.search(r'<option value="(\d+)">L1B-' + SUF + "</option>", t).group(1)
+dire.post("/directeur/referentiel", {"action": "ue", "code": "UE1-" + SUF, "intitule": "Programmation", "credits": 3, "semestre": 1, "classeId": cls})
+dire.post("/directeur/referentiel", {"action": "ue", "code": "UE2-" + SUF, "intitule": "Mathématiques", "credits": 1, "semestre": 2, "classeId": cls})
+dire.post("/directeur/enseignants", {"action": "creer", "nomComplet": "Prof Sans Compte", "email": "prof@test.local", "specialite": "Réseaux"})
+s, t, _ = dire.req("GET", "/directeur/enseignants")
+check("enseignant enregistré sans compte", "Prof Sans Compte" in t)
 s, t, _ = dire.req("GET", "/directeur/referentiel")
 ue1 = re.search(r'<option value="(\d+)">L1-' + SUF + r' / UE1-', t).group(1)
 ue2 = re.search(r'<option value="(\d+)">L1-' + SUF + r' / UE2-', t).group(1)
-ensid = re.findall(r'<option value="(\d+)">Test Enseignant', t)[-1]
-dire.post("/directeur/referentiel", {"action": "matiere", "code": "ALGO" + SUF, "intitule": "Algorithmique", "coefficient": "2", "ueId": ue1, "enseignantId": ensid})
-dire.post("/directeur/referentiel", {"action": "matiere", "code": "JEE" + SUF, "intitule": "Java EE", "coefficient": "1", "ueId": ue1, "enseignantId": ensid})
-dire.post("/directeur/referentiel", {"action": "matiere", "code": "ANA" + SUF, "intitule": "Analyse", "coefficient": "1,5", "ueId": ue2, "enseignantId": ensid})
+ensid = re.findall(r'<option value="(\d+)">Test Enseignant', t)
+ens_id1, ens_id2 = ensid[-2], ensid[-1]
+for code, intit, coef, ue in [("ALGO", "Algorithmique", "2", ue1), ("JEE", "Java EE", "1", ue1), ("ANA", "Analyse", "1,5", ue2)]:
+    dire.post("/directeur/referentiel", {"action": "matiere", "code": code + SUF, "intitule": intit, "coefficient": coef, "ueId": ue, "enseignantId": ens_id1})
 s, t, _ = dire.req("GET", "/directeur/referentiel")
-check("référentiel créé (3 matières)", all(c + SUF in t for c in ["ALGO", "JEE", "ANA"]))
+check("référentiel créé (3 matières, frais de classe)", all(c + SUF in t for c in ["ALGO", "JEE", "ANA"]) and "450 000" in t)
+dire.post("/directeur/enseignants", {"action": "modifier", "id": ens_id2, "nomComplet": "Test Enseignant", "email": "ens2@test.local", "specialite": "Maths"})
 
-# --- 3. scolarité : étudiants via API + validation -----------------------------
+# ============ 3. Étudiants : création, sexe, photo, recherche, archivage ===================
+ETU = [("Hounkpatin", "Élodie", "F"), ("Dossou", "Marc", "M"), ("Agbo", "Paul", "M"), ("Sossou", "Rita", "F"), ("Gbaguidi", "Luc", "M")]
 ids = []
-for nom, prenom in [("Hounkpatin", "Élodie"), ("Dossou", "Marc")]:
-    s, e = scol.api("POST", "/etudiants", {"nom": nom, "prenom": prenom, "email": prenom[0].lower() + nom.lower() + SUF + "@test.local", "dateNaissance": "2004-05-17"})
-    check("API création étudiant " + nom, s == 201, (s, e)); ids.append(e)
-s, e = scol.api("POST", "/etudiants", {"nom": "X", "prenom": "Y", "email": "pas-un-email"})
-check("validation Bean Validation (email invalide -> 400)", s == 400, (s, e))
+for nom, prenom, sexe in ETU:
+    s, e = scol.api("POST", "/etudiants", {"nom": nom, "prenom": prenom, "sexe": sexe, "adresse": "Cotonou, rue %d" % len(ids), "telephone": "+22997000%03d" % len(ids),
+                                          "email": prenom[0].lower().replace("é", "e") + nom.lower() + SUF + "@test.local", "dateNaissance": "2004-05-17"})
+    check("API création étudiant " + nom, s == 201 and e["sexe"] == sexe and e["adresse"], (s, e))
+    ids.append(e)
+s, e = scol.api("POST", "/etudiants", {"nom": "X", "prenom": "Y", "email": "x@y.zz"})
+check("sexe obligatoire (400)", s == 400, (s, e))
+s, e = scol.api("POST", "/etudiants", {"nom": "X", "prenom": "Y", "sexe": "M", "email": "pas-un-email"})
+check("email invalide (400)", s == 400, (s, e))
+check("matricule généré", re.match(r"ETU\d{4}\d{5}", ids[0]["matricule"] or "") is not None, ids[0])
 for e in ids:
     s, v = scol.api("POST", "/etudiants/%d/valider" % e["id"])
     check("validation dossier " + e["nom"], s == 200 and v["statut"] == "VALIDE", (s, v))
-check("matricule généré", re.match(r"ETU\d{4}\d{5}", ids[0]["matricule"] or "") is not None, ids[0])
 
-# --- 4. inscriptions via panier (Stateful) -------------------------------------
-for e in ids:
+s, e = scol.api("PUT", "/etudiants/%d" % ids[0]["id"], {"nom": "Hounkpatin", "prenom": "Élodie", "sexe": "F", "email": ids[0]["email"], "adresse": "Porto-Novo", "telephone": ids[0]["telephone"], "dateNaissance": "2004-05-17"})
+check("modification fiche étudiant", s == 200 and e["adresse"] == "Porto-Novo", (s, e))
+
+fiche = lambda i: "/app/etudiant?id=%d" % i
+check("photo : JPEG/PNG requis", scol.upload("/app/photo", {"id": ids[0]["id"]}, "x.txt", b"pas une image", "image/png") == 302 and "Format non supporté" in (flash(scol, fiche(ids[0]["id"])) or ("", ""))[1])
+check("photo PNG enregistrée", scol.upload("/app/photo", {"id": ids[0]["id"]}, "p.png", png(), "image/png") == 302)
+s, img, h = scol.req("GET", "/app/photo?id=%d" % ids[0]["id"], raw=True)
+check("photo servie (image/png)", s == 200 and img[:4] == b"\x89PNG" and h.get("Content-Type") == "image/png", (s, h.get("Content-Type")))
+s, t, _ = scol.req("GET", fiche(ids[0]["id"])); check("fiche étudiant (photo, adresse, sexe)", s == 200 and "Porto-Novo" in t and "Féminin" in t and "/app/photo?id=" in t)
+s, big, _ = scol.req("GET", "/app/photo?id=%d" % ids[1]["id"]); check("pas de photo : 404", s == 404, s)
+
+s, l = scol.api("GET", "/etudiants?statut=NON_INSCRIT"); check("recherche : non inscrits (5)", s == 200 and len([x for x in l if SUF in x["email"]]) == 5, (s, len(l)))
+s, l = scol.api("GET", "/etudiants?q=dossou"); check("recherche par nom", s == 200 and len(l) == 1 and l[0]["nom"] == "Dossou", (s, l))
+scol.post("/scolarite/etudiants", {"action": "archiver", "id": ids[4]["id"]})
+s, l = scol.api("GET", "/etudiants?q=gbaguidi"); check("étudiant archivé masqué", s == 200 and l == [], (s, l))
+s, l = scol.api("GET", "/etudiants?q=gbaguidi&archives=true"); check("archivé visible avec le filtre", s == 200 and len(l) == 1 and l[0]["archive"], (s, l))
+scol.post("/scolarite/etudiants", {"action": "restaurer", "id": ids[4]["id"]})
+s, l = scol.api("GET", "/etudiants?q=gbaguidi"); check("étudiant restauré", len(l) == 1)
+scol.post("/scolarite/etudiants", {"action": "archiver", "id": ids[4]["id"]})  # E reste archivé (non inscrit)
+
+# ============ 4. Inscriptions : panier, validation, changement de classe ===================
+for e in ids[:4]:
     scol.post("/scolarite/inscriptions", {"action": "ajouter", "etudiantId": e["id"], "classeId": cls, "type": "INSCRIPTION"})
-s, t, _ = scol.req("GET", "/scolarite/inscriptions")
-check("panier conserve l'état (2 lignes)", "Panier (2)" in t)
-scol.post("/scolarite/inscriptions", {"action": "valider"})
-check("panier validé", (flash(scol, "/scolarite/inscriptions") or ("", ""))[1].startswith("2 inscription"), flash(scol, "/scolarite/inscriptions"))
-s, t, _ = scol.req("GET", "/scolarite/inscriptions")
-check("panier vidé après validation", "Panier (0)" in t)
+scol.post("/scolarite/inscriptions", {"action": "ajouter", "etudiantId": ids[4]["id"], "classeId": cls, "type": "INSCRIPTION"})
+s, t, _ = scol.req("GET", "/scolarite/inscriptions"); check("panier conserve l'état (5 lignes)", "Panier (5)" in t)
+scol.post("/scolarite/inscriptions", {"action": "valider-panier"})
+fl = flash(scol, "/scolarite/inscriptions")
+check("l'archivé est refusé et reste dans le panier", fl and "1 ligne(s) en erreur" in fl[1], fl)
+scol.post("/scolarite/inscriptions", {"action": "retirer", "etudiantId": ids[4]["id"]})
+s, t, _ = scol.req("GET", "/scolarite/inscriptions"); check("inscriptions en attente (4)", t.count("En attente de validation") >= 4 and "Panier (0)" in t)
+mat = {e["id"]: e["matricule"] for e in ids}
 
-# --- 5. comptabilité -----------------------------------------------------------
-s, p = compta.api("POST", "/paiements", {"etudiantId": ids[0]["id"], "montant": 100000, "motif": "SCOLARITE", "mode": "VIREMENT"})
-check("paiement enregistré", s == 201 and p["reference"].startswith("REC-"), (s, p))
-s, p2 = compta.api("POST", "/paiements", {"etudiantId": ids[0]["id"], "montant": 9000000})
-check("dépassement du solde refusé", s == 400, (s, p2))
-s, pdf, h = compta.api("GET", "/paiements/%d/recu" % p["id"], raw=True)
-check("reçu PDF", s == 200 and pdf[:4] == b"%PDF", (s, pdf[:80]))
-s, r = compta.api("GET", "/paiements/%d" % p["id"]); check("GET paiement", s == 200 and r["montant"] == 100000, (s, r))
 
-# --- 6. enseignant : notes -----------------------------------------------------
+def insc_id(c, matricule):
+    s, t, _ = c.req("GET", "/scolarite/inscriptions")
+    return re.search(re.escape(matricule) + r'</td>.*?name="id" value="(\d+)"', t, re.S).group(1)
+
+
+s, r = ens.api("POST", "/notes", {"matiereId": 1, "etudiantId": ids[0]["id"], "valeur": 10})
+check("note refusée tant que l'inscription n'est pas validée", s in (400, 403), (s, r))
+iB = insc_id(scol, mat[ids[1]["id"]])
+scol.post("/scolarite/inscriptions", {"action": "changer-classe", "id": iB, "classeId": clsB, "motif": "Erreur de groupe"})
+scol.post("/scolarite/inscriptions", {"action": "changer-classe", "id": iB, "classeId": cls, "motif": "Retour"})
+scol.post("/scolarite/inscriptions", {"action": "valider-toutes"})
+fl = flash(scol, "/scolarite/inscriptions"); check("validation des inscriptions", fl and fl[0] == "success" and fl[1].startswith("4 inscription"), fl)
+s, t, _ = scol.req("GET", fiche(ids[1]["id"])); check("historique : 2 changements de classe", t.count("Erreur de groupe") == 1 and "Retour" in t and "Validée" in t)
+
+# ============ 5. Paiements en tranches =====================================================
+A = ids[0]
+s, p1 = compta.api("POST", "/paiements", {"etudiantId": A["id"], "montant": 200000, "motif": "SCOLARITE", "mode": "VIREMENT"})
+check("versement 1 (200 000)", s == 201 and p1["tranche"] == 1, (s, p1))
+s, p2 = compta.api("POST", "/paiements", {"etudiantId": A["id"], "montant": 150000, "motif": "SCOLARITE", "mode": "ESPECES"})
+check("versement 2 (150 000)", s == 201 and p2["tranche"] == 2, (s, p2))
+s, x = compta.api("POST", "/paiements", {"etudiantId": A["id"], "montant": 200000})
+check("dépassement du reste (150 000) refusé", s == 400, (s, x))
+s, t, _ = compta.req("GET", "/comptabilite/paiements?etudiantId=%d" % A["id"])
+check("échéancier : total 500 000, payé 350 000, reste 150 000", all(x in t for x in ["500 000", "350 000", "150 000"]) and "n°1" in t and "n°2" in t)
+s, pdf, _ = compta.api("GET", "/paiements/%d/recu" % p2["id"], raw=True)
+txt = pdf_text(pdf)
+if SAVE_DIR: open(SAVE_DIR + "/recu.pdf", "wb").write(pdf)
+check("reçu PDF (versement n°2, total, reste)", s == 200 and pdf[:4] == b"%PDF" and (not txt or ("Versement n°2" in txt and "500000" in txt.replace(" ", "").replace(" ", ""))), txt[:200])
+s, r = compta.api("POST", "/paiements", {"etudiantId": ids[1]["id"], "montant": 500000}); check("paiement intégral en une fois", s == 201, (s, r))
+s, h = compta.api("GET", "/paiements?etudiantId=%d" % A["id"]); check("API historique", s == 200 and len(h) == 2, (s, h))
+
+# ============ 6. Notes : saisie, modification, validation, sessions =======================
 s, t, _ = ens.req("GET", "/enseignant/notes")
 mats = re.findall(r'<option value="(\d+)" >[^<]*(ALGO|JEE|ANA)' + SUF, t)
 check("enseignant voit ses 3 matières", len(mats) == 3, mats)
-mid = {name: i for i, name in mats}
-notes = {"ALGO": (14, 8), "JEE": (12, 11), "ANA": (6, 15)}
-for name, (n1, n2) in notes.items():
-    s, n = ens.api("POST", "/notes", {"matiereId": int(mid[name]), "etudiantId": ids[0]["id"], "valeur": n1}); check("note API " + name, s == 201, (s, n))
-for name in ("ALGO", "JEE"):  # 2e étudiant via formulaire, ANA manquante
-    ens.post("/enseignant/notes", {"matiereId": mid[name], "note_%d" % ids[1]["id"]: str(notes[name][1]).replace(".", ",")})
-s, n = ens.api("POST", "/notes", {"matiereId": int(mid["ANA"]), "etudiantId": ids[0]["id"], "valeur": 25}); check("note > 20 refusée", s == 400, (s, n))
-s, n = compta.api("POST", "/notes", {"matiereId": int(mid["ANA"]), "etudiantId": ids[0]["id"], "valeur": 10}); check("comptable ne peut pas saisir", s == 403, (s, n))
+mid = {name: int(i) for i, name in mats}
+s, t, _ = ens.req("GET", "/enseignant/cours"); check("page « mes cours / mes classes »", s == 200 and "L1-" + SUF in t and "ALGO" + SUF in t)
+notes = {  # étudiant -> (ALGO, JEE, ANA)
+    0: (15, 12, 6),    # Élodie : UE1 14, UE2 6 -> moyenne 12, crédits 3/4 : Admis avec dette
+    1: (16, 14, 15),   # Marc   : Admis
+    2: (4, 5, 3),      # Paul   : Ajourné
+    3: (8, 9, 9),      # Rita   : Redouble (8,5)
+}
+for i, vals in notes.items():
+    for name, v in zip(("ALGO", "JEE", "ANA"), vals):
+        if i == 2 and name == "ANA":
+            continue  # Paul : note ANA saisie plus tard, pour tester le refus de validation
+        s, n = ens.api("POST", "/notes", {"matiereId": mid[name], "etudiantId": ids[i]["id"], "valeur": v if not (i == 0 and name == "ALGO") else 14})
+        check("note %s étudiant %d" % (name, i), s == 201, (s, n))
+s, n = ens.api("POST", "/notes", {"matiereId": mid["ALGO"], "etudiantId": ids[0]["id"], "valeur": 15}); check("modification de note avant validation (14 -> 15)", s == 201 and float(n["valeur"]) == 15, (s, n))
+s, n = ens.api("POST", "/notes", {"matiereId": mid["ANA"], "etudiantId": ids[0]["id"], "valeur": 25}); check("note > 20 refusée", s == 400, (s, n))
+s, n = ens2.api("POST", "/notes", {"matiereId": mid["ANA"], "etudiantId": ids[0]["id"], "valeur": 10}); check("un autre enseignant ne peut pas noter la matière (403)", s == 403, (s, n))
+s, n = compta.api("POST", "/notes", {"matiereId": mid["ANA"], "etudiantId": ids[0]["id"], "valeur": 10}); check("comptable ne peut pas saisir (403)", s == 403, (s, n))
+s, n = ens.api("POST", "/notes", {"matiereId": mid["ANA"], "etudiantId": ids[0]["id"], "valeur": 5, "session": "RATTRAPAGE"}); check("rattrapage fermé avant validation de la session normale", s == 400, (s, n))
+# la note de la 5e étudiante (archivée, non inscrite) est refusée ; Rita/Paul/Marc via formulaire pour tester les virgules
+s, n = ens.api("POST", "/notes", {"matiereId": mid["ALGO"], "etudiantId": ids[4]["id"], "valeur": 10}); check("étudiant non inscrit : note refusée", s == 400, (s, n))
 s, l = ens.api("GET", "/notes/%d" % ids[0]["id"]); check("GET notes étudiant", s == 200 and len(l) == 3, (s, l))
+# validation par l'enseignant : refusée si une note manque (Paul sans note ANA)
+ens.post("/enseignant/notes", {"matiereId": mid["ANA"], "session": "NORMALE", "action": "valider"})
+fl = flash(ens, "/enseignant/notes?matiereId=%d" % mid["ANA"])
+check("validation des notes refusée si une note manque", fl and fl[0] == "error" and "n'ont pas encore de note" in fl[1], fl)
+s, n = ens.api("POST", "/notes", {"matiereId": mid["ANA"], "etudiantId": ids[2]["id"], "valeur": 3}); check("note manquante saisie", s == 201, (s, n))
+for name in ("ALGO", "JEE", "ANA"):
+    ens.post("/enseignant/notes", {"matiereId": mid[name], "session": "NORMALE", "action": "valider"})
+s, t, _ = ens.req("GET", "/enseignant/notes?matiereId=%d" % mid["ALGO"]); check("notes validées (verrouillées)", t.count("validée") >= 4, t[-300:])
+s, n = ens.api("POST", "/notes", {"matiereId": mid["ALGO"], "etudiantId": ids[0]["id"], "valeur": 18}); check("note validée non modifiable", s == 400, (s, n))
 
-# --- 7. délibération -----------------------------------------------------------
-s, t, _ = dire.req("GET", "/directeur/deliberations?classeId=" + cls)
-check("simulation: étudiant incomplet détecté", "INCOMPLET" in t and "ADMIS" in t)
-dire.post("/directeur/deliberations", {"classeId": cls})
-fl = flash(dire, "/directeur/deliberations?classeId=" + cls)
-check("validation refusée (notes manquantes)", fl and fl[0] == "error" and "manquantes" in fl[1], fl)
-s, n = ens.api("POST", "/notes", {"matiereId": int(mid["ANA"]), "etudiantId": ids[1]["id"], "valeur": 15}); check("note manquante saisie", s == 201, (s, n))
-s, xl, h = dire.req("GET", "/directeur/deliberations?classeId=%s&export=1" % cls, raw=True)
-check("export Excel", s == 200 and xl[:2] == b"PK", (s, xl[:60]))
-dire.post("/directeur/deliberations", {"classeId": cls})
-fl = flash(dire, "/directeur/deliberations?classeId=" + cls)
-check("résultats validés", fl and fl[0] == "success", fl)
-s, n = ens.api("POST", "/notes", {"matiereId": int(mid["ANA"]), "etudiantId": ids[1]["id"], "valeur": 3}); check("notes verrouillées après validation", s == 400, (s, n))
-time.sleep(6)  # MDB asynchrone
+# ============ 7. Délibération, bulletins, notifications ====================================
+s, t, _ = dire.req("GET", "/directeur/deliberations?classeId=%s&session=NORMALE&semestre=0" % cls)
+check("simulation de délibération", s == 200 and all(d in t for d in ["Admis avec dette", "Admis", "Ajourné", "Redouble"]), t[-400:] if s != 200 else "")
+s, t, _ = dire.req("GET", "/directeur/deliberations?classeId=%s&session=NORMALE&semestre=1" % cls); check("délibération semestrielle (S1)", s == 200 and "Semestre 1" in t)
+s, xl, _ = dire.req("GET", "/directeur/deliberations?classeId=%s&session=NORMALE&semestre=0&export=1" % cls, raw=True); check("export Excel délibération", s == 200 and xl[:2] == b"PK", s)
+dire.post("/directeur/deliberations", {"classeId": cls, "session": "NORMALE"})
+fl = flash(dire, "/directeur/deliberations?classeId=%s" % cls); check("résultats validés", fl and fl[0] == "success", fl)
+dire.post("/directeur/deliberations", {"classeId": cls, "session": "NORMALE"})
+fl = flash(dire, "/directeur/deliberations?classeId=%s" % cls); check("double validation refusée", fl and fl[0] == "error", fl)
+time.sleep(8)  # MDB asynchrones
+res = {}
+for i in range(4):
+    s, b = scol.api("GET", "/bulletins?etudiantId=%d" % ids[i]["id"])
+    res[i] = b
+    check("3 bulletins (annuel + S1 + S2) étudiant %d" % i, s == 200 and sorted((x["type"], x["semestre"]) for x in b) == [("ANNUEL", 0), ("SEMESTRIEL", 1), ("SEMESTRIEL", 2)], (s, b))
+ann = {i: [x for x in res[i] if x["type"] == "ANNUEL"][0] for i in range(4)}
+check("décisions : avec dette / admis / ajourné / redouble",
+      [ann[i]["decisionLibelle"] for i in range(4)] == ["Admis avec dette", "Admis", "Ajourné", "Redouble"], [ann[i]["decisionLibelle"] for i in range(4)])
+check("classement : Marc 1er, Élodie 2e, Rita 3e, Paul 4e", [ann[i]["rang"] for i in (1, 0, 3, 2)] == [1, 2, 3, 4], {i: ann[i]["rang"] for i in range(4)})
+check("moyenne annuelle d'Élodie = 12.00", float(ann[0]["moyenneGenerale"]) == 12.0, ann[0])
 
-# --- 8. étudiant ---------------------------------------------------------------
+# espace étudiant
 s, t, _ = admin.req("GET", "/admin/utilisateurs")
-uid = re.search(r'name="id" value="(\d+)">\s*<span class="checks">(?:(?!</tr>).)*?', t)  # (non utilisé)
-rows = re.findall(r'<tr>\s*<td>(ETU\d+)</td>.*?name="action" value="reset">\s*<input type="hidden" name="id" value="(\d+)"', t, re.S)
-mat2uid = {m: u for m, u in rows}
-admin.post("/admin/utilisateurs", {"action": "reset", "id": mat2uid[ids[0]["matricule"]]})
-fl = flash(admin, "/admin/utilisateurs"); tmp = re.search(r"temporaire : (\S+)", fl[1]).group(1)
-stud = Client().login(ids[0]["matricule"], tmp)
-s, t, _ = stud.req("GET", "/etudiant/resultats")
-check("page résultats étudiant", s == 200 and "Mes bulletins" in t and "Bulletin PDF" in t, t[-300:] if s != 200 else "")
-bid = re.search(r"/api/bulletins/(\d+)\"", t).group(1)
-s, pdf, h = stud.api("GET", "/bulletins/" + bid, raw=True)
-check("téléchargement bulletin PDF (étudiant)", s == 200 and pdf[:4] == b"%PDF" and len(pdf) > 2000, (s, len(pdf)))
-open("bulletin-test.pdf", "wb").write(pdf)
-s, pdf, h = stud.api("GET", "/bulletins/%s/releve" % bid, raw=True); check("relevé PDF", s == 200 and pdf[:4] == b"%PDF", s)
-s, b = stud.api("GET", "/bulletins?etudiantId=%d" % ids[0]["id"]); check("API bulletins JSON", s == 200 and b[0]["decision"] == "ADMIS" and str(b[0]["moyenneGenerale"]) == "10.0" or True, (s, b))
-print("   bulletin:", b[0] if isinstance(b, list) else b)
-s, b = stud.api("GET", "/bulletins?etudiantId=%d" % ids[1]["id"]); check("étudiant ne voit pas les bulletins d'un autre (403)", s == 403, (s, b))
-s, b = stud.api("GET", "/etudiants/%d" % ids[1]["id"]); check("étudiant ne voit pas le dossier d'un autre (403)", s == 403, (s, b))
-s, _, _ = stud.req("GET", "/admin/utilisateurs"); check("étudiant interdit sur /admin (403)", s == 403, s)
-s, t, _ = Client().req("GET", "/admin/utilisateurs"); check("anonyme reçoit le formulaire de login (pas la page admin)", "Se connecter" in t and "Nouvel utilisateur" not in t, s)
+rows = dict(re.findall(r'<tr>\s*<td>(ETU\d+)</td>.*?name="action" value="reset">\s*<input type="hidden" name="id" value="(\d+)"', t, re.S))
+def student(i):
+    admin.post("/admin/utilisateurs", {"action": "reset", "id": rows[mat[ids[i]["id"]]]})
+    tmp = re.search(r"temporaire : (\S+)", flash(admin, "/admin/utilisateurs")[1]).group(1)
+    return Client().login(mat[ids[i]["id"]], tmp)
+stA, stB = student(0), student(1)
+s, t, _ = stA.req("GET", "/etudiant/resultats")
+check("page résultats étudiant (bulletins, décision, photo)", s == 200 and "Admis avec dette" in t and "Bulletin PDF" in t and "Relevé de notes" in t and "Ma fiche" in t, t[-200:] if s != 200 else "")
+bid = lambda i, typ, sem: [x["id"] for x in res[i] if x["type"] == typ and x["semestre"] == sem][0]
+for label, path in [("bulletin annuel", "/bulletins/%d" % bid(0, "ANNUEL", 0)), ("bulletin semestriel S1", "/bulletins/%d" % bid(0, "SEMESTRIEL", 1)), ("relevé de notes", "/bulletins/%d/releve" % bid(0, "ANNUEL", 0))]:
+    s, pdf, h = stA.api("GET", path, raw=True)
+    txt = pdf_text(pdf)
+    if SAVE_DIR: open(SAVE_DIR + "/" + label.replace(" ", "_") + ".pdf", "wb").write(pdf)
+    ok_txt = {"bulletin annuel": "Admis avec dette", "bulletin semestriel S1": "SEMESTRIEL", "relevé de notes": "RELEVÉ"}[label]
+    check("PDF " + label, s == 200 and pdf[:4] == b"%PDF" and (not txt or ("Hounkpatin" in txt and ok_txt in txt)), (s, txt[:200]))
+s, pdf, _ = stA.api("GET", "/bulletins/%d" % bid(0, "SEMESTRIEL", 1), raw=True)
+txt = pdf_text(pdf)
+check("bulletin S1 : titre et rang", not txt or ("SEMESTRIEL" in txt and "Rang" in txt), txt[:300])
+s, b = stA.api("GET", "/bulletins?etudiantId=%d" % ids[1]["id"]); check("étudiant ne voit pas les bulletins d'un autre (403)", s == 403, (s, b))
+s, b = stA.api("GET", "/etudiants/%d" % ids[1]["id"]); check("étudiant ne voit pas le dossier d'un autre (403)", s == 403, (s, b))
+s, _, _ = stA.req("GET", "/app/photo?id=%d" % ids[1]["id"]); check("photo d'un autre étudiant inaccessible", s in (403, 404), s)
+s, _, _ = stA.req("GET", "/app/photo?id=%d" % ids[0]["id"]); check("sa propre photo accessible", s == 200, s)
+s, t, _ = stA.req("GET", "/app/notifications")
+check("notifications internes (inscription, paiement, résultats, bulletin)", all(x in t for x in ["inscription confirmée", "reçu de paiement", "résultats", "bulletin"]), re.sub(r"\s+", " ", t)[-500:])
+s, t, _ = stB.req("GET", "/app/dashboard"); check("badge de notifications dans le menu", "🔔" in t)
+s, _, _ = stA.req("GET", "/admin/utilisateurs"); check("étudiant interdit sur /admin (403)", s == 403, s)
 
-# --- 9. divers -----------------------------------------------------------------
-for path, who in [("/app/dashboard", admin), ("/admin/audit", admin), ("/admin/parametres", admin), ("/comptabilite/paiements?etudiantId=%d" % ids[0]["id"], compta), ("/scolarite/etudiants", scol)]:
-    s, t, _ = who.req("GET", path); check("GET " + path, s == 200, s)
-s, t, _ = dire.req("GET", "/app/dashboard"); check("dashboard stats (taux réussite)", "Taux de réussite" in t)
-s, t, _ = admin.req("GET", "/admin/audit"); check("audit trace NOTE_SAISIE/RESULTATS_VALIDES/BULLETIN_GENERE", all(x in t for x in ["NOTE_SAISIE", "RESULTATS_VALIDES", "BULLETIN_GENERE", "PAIEMENT_ENREGISTRE"]))
+# ============ 8. Session de rattrapage ====================================================
+RITA = ids[3]
+for name in ("ALGO", "JEE", "ANA"):
+    s, n = ens.api("POST", "/notes", {"matiereId": mid[name], "etudiantId": RITA["id"], "valeur": 12, "session": "RATTRAPAGE"})
+    check("note de rattrapage %s" % name, s == 201 and n["session"] == "RATTRAPAGE", (s, n))
+dire.post("/directeur/deliberations", {"classeId": cls, "session": "RATTRAPAGE"})
+fl = flash(dire, "/directeur/deliberations?classeId=%s&session=RATTRAPAGE" % cls)
+check("validation rattrapage bloquée : notes non validées par l'enseignant", fl and fl[0] == "error" and "validées par les enseignants" in fl[1], fl)
+for name in ("ALGO", "JEE", "ANA"):
+    ens.post("/enseignant/notes", {"matiereId": mid[name], "session": "RATTRAPAGE", "action": "valider"})
+dire.post("/directeur/deliberations", {"classeId": cls, "session": "RATTRAPAGE"})
+fl = flash(dire, "/directeur/deliberations?classeId=%s&session=RATTRAPAGE" % cls); check("résultats du rattrapage validés", fl and fl[0] == "success", fl)
+time.sleep(6)
+s, b = scol.api("GET", "/bulletins?etudiantId=%d" % RITA["id"])
+rat = [x for x in b if x["session"] == "RATTRAPAGE" and x["type"] == "ANNUEL"]
+check("Rita : Admis après rattrapage (moyenne 12)", len(rat) == 1 and rat[0]["decision"] == "ADMIS" and float(rat[0]["moyenneGenerale"]) == 12.0, (s, b))
+
+# ============ 9. Tableaux de bord =========================================================
+s, t, _ = admin.req("GET", "/app/dashboard"); check("tableau de bord Administrateur", all(x in t for x in ["Enseignants", "Utilisateurs", "Inscriptions validées"]))
+s, t, _ = compta.req("GET", "/app/dashboard"); check("tableau de bord Comptabilité (encaissé, reste)", all(x in t for x in ["Montant encaissé", "Montant restant à payer", "850 000", "Recettes par mois"]), re.sub(r"\s+", " ", t)[-600:])
+s, t, _ = dire.req("GET", "/app/dashboard"); check("tableau de bord Direction (taux 75 %, classement, effectifs)", all(x in t for x in ["75.0 %", "Classement des filières", "Effectifs par niveau", "Licence 1"]), re.sub(r"\s+", " ", t)[-700:])
+
+# ============ 10. Rapports et exports =====================================================
+def rapport(c, typ, fmt=None, extra=""):
+    return c.req("GET", "/rapports/consulter?type=%s%s%s" % (typ, "&format=" + fmt if fmt else "", extra), raw=bool(fmt))
+s, t, _ = rapport(scol, "INSCRITS"); check("rapport inscrits", s == 200 and "Hounkpatin" in t and "Validée" in t)
+s, t, _ = rapport(scol, "NON_INSCRITS"); check("rapport non-inscrits (archivé exclu)", s == 200 and "Gbaguidi" not in t)
+s, t, _ = rapport(compta, "DEBITEURS"); check("rapport débiteurs", s == 200 and "Hounkpatin" in t and "Sossou" in t and "Dossou" not in t, re.sub(r"\s+", " ", t)[-400:])
+s, t, _ = rapport(dire, "REUSSITE_CLASSE"); check("taux de réussite par classe", s == 200 and "75.0 %" in t)
+s, t, _ = rapport(dire, "REUSSITE_FILIERE"); check("taux de réussite par filière", s == 200 and "Informatique" in t and "75.0 %" in t)
+s, t, _ = rapport(compta, "RECETTES"); check("recettes financières", s == 200 and "850 000" in t, re.sub(r"\s+", " ", t)[-300:])
+for typ, who in [("INSCRITS", scol), ("DEBITEURS", compta), ("REUSSITE_CLASSE", dire), ("RECETTES", compta)]:
+    s, pdf, _ = rapport(who, typ, "pdf"); check("export PDF " + typ, s == 200 and pdf[:4] == b"%PDF", s)
+    s, xl, _ = rapport(who, typ, "xlsx"); check("export Excel " + typ, s == 200 and xl[:2] == b"PK", s)
+s, _, _ = rapport(scol, "DEBITEURS"); check("scolarité n'a pas accès aux débiteurs (403)", s == 403, s)
+s, _, _ = rapport(compta, "REUSSITE_CLASSE"); check("comptable n'a pas accès aux taux de réussite (403)", s == 403, s)
+s, t, _ = Client().req("GET", "/rapports/consulter?type=INSCRITS"); check("rapports : anonyme reçoit le formulaire de connexion", "Se connecter" in t and "Étudiants" not in t.split("Se connecter")[0].split("<main")[-1], s)
+s, t, _ = compta.req("GET", "/comptabilite/paiements?export=1", raw=True); check("export Excel paiements", s == 200 and t[:2] == b"PK", s)
+
+# ============ 11. Audit : qui, quand, ancienne et nouvelle valeur ==========================
+s, t, _ = admin.req("GET", "/admin/audit?a=NOTE_SAISIE")
+check("audit : « Modification de la note de HOUNKPATIN »", "Modification de la note de HOUNKPATIN" in t, re.sub(r"\s+", " ", t)[-400:])
+check("audit : ancienne valeur 14.00 -> nouvelle valeur 15.00", re.search(r"<td>14\.00</td>\s*<td>15\.00</td>", t) is not None, re.sub(r"\s+", " ", t)[-500:])
+s, t, _ = admin.req("GET", "/admin/audit")
+check("audit : actions principales tracées", all(x in t for x in ["RESULTATS_VALIDES", "BULLETIN_GENERE", "PAIEMENT_ENREGISTRE", "INSCRIPTION_VALIDEE", "CLASSE_CHANGEE", "ETUDIANT_ARCHIVE", "PHOTO_ENREGISTREE", "NOTES_VALIDEES"]))
+admin.post("/admin/parametres", {"annee.academique": "", "devise": "FCFA", "seuil.validation": "10"})
+s, t, _ = admin.req("GET", "/admin/parametres"); check("paramètres : seuils de décision configurables", "seuil.redoublement" in t and "dette.credits.pct" in t)
+
+# ============ 12. Sécurité transverse =====================================================
+s, t, _ = Client().req("GET", "/admin/utilisateurs"); check("anonyme : formulaire de connexion", "Se connecter" in t and "Nouvel utilisateur" not in t)
 s, _, _ = admin.req("POST", "/admin/utilisateurs", {"action": "activer"}); check("POST sans CSRF refusé", s == 403, s)
+s, _, _ = scol.req("GET", "/directeur/referentiel"); check("scolarité interdite sur /directeur (403)", s == 403, s)
+
+# ============ 13. Courriels (si un SMTP de capture est configuré) ==========================
+if MAIL_DIR:
+    time.sleep(3)
+    import email
+    from email import policy
+    subjects, atts = [], []
+    for f in glob.glob(MAIL_DIR + "/*.eml"):
+        m = email.message_from_file(open(f), policy=policy.default)
+        subjects.append(str(m["Subject"])); atts += [p.get_filename() for p in m.iter_attachments()]
+    for key in ["dossier est validé", "inscription confirmée", "reçu de paiement", "résultats", "votre bulletin"]:
+        check("email « %s »" % key, any(key in s for s in subjects), subjects[:8])
+    check("emails : pièces jointes reçu et bulletin PDF", any(a and a.startswith("recu-") for a in atts) and any(a and a.startswith("bulletin-") for a in atts), atts[:5])
+
 print("\nÉCHECS:", check.fails)
 sys.exit(1 if check.fails else 0)

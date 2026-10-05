@@ -7,6 +7,7 @@ import com.unimanager.ejb.dto.ResultatEtudiant;
 import com.unimanager.ejb.calcul.MoyenneCalculator.UeResultat;
 import com.unimanager.ejb.entity.Classe;
 import com.unimanager.ejb.entity.Paiement;
+import com.unimanager.ejb.entity.SessionNote;
 import com.unimanager.ejb.exception.BusinessException;
 import com.unimanager.ejb.security.Roles;
 import jakarta.annotation.security.RolesAllowed;
@@ -34,9 +35,9 @@ public class ExportService {
     private ConfigurationSystem config;
 
     @RolesAllowed(Roles.DIRECTEUR)
-    public byte[] deliberationXlsx(Long classeId) {
+    public byte[] deliberationXlsx(Long classeId, SessionNote session, int semestre) {
         Classe classe = classeDao.require(classeId);
-        List<ResultatEtudiant> resultats = calcul.pourClasse(classeId, config.anneeAcademique());
+        List<ResultatEtudiant> resultats = calcul.pourClasse(classeId, config.anneeAcademique(), session, semestre);
         if (resultats.isEmpty()) {
             throw new BusinessException("Aucun étudiant inscrit dans cette classe");
         }
@@ -68,7 +69,7 @@ public class ExportService {
                 c++;
                 row.createCell(c++).setCellValue(re.getCalcul().getCreditsValides() + "/" + re.getCalcul().getCreditsTotal());
                 row.createCell(c++).setCellValue(re.getCalcul().getMention() == null ? "" : re.getCalcul().getMention());
-                row.createCell(c).setCellValue(re.getCalcul().getDecision().name());
+                row.createCell(c).setCellValue(re.getCalcul().getDecision().getLibelle());
             }
             for (int i = 0; i < 12; i++) sheet.autoSizeColumn(i);
             return toBytes(wb);

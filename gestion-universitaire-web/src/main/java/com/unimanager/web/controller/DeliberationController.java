@@ -1,9 +1,11 @@
 package com.unimanager.web.controller;
 
 import com.unimanager.ejb.config.ConfigurationSystem;
+import com.unimanager.ejb.entity.SessionNote;
 import com.unimanager.ejb.exception.BusinessException;
 import com.unimanager.ejb.service.DeliberationService;
 import com.unimanager.ejb.service.ExportService;
+import com.unimanager.ejb.service.NoteService;
 import com.unimanager.ejb.service.ReferentielService;
 import jakarta.inject.Inject;
 import jakarta.servlet.ServletException;
@@ -13,7 +15,10 @@ import jakarta.servlet.http.HttpServletResponse;
 
 import java.io.IOException;
 
-/** Directeur des Études : délibérations automatiques, validation des résultats, export Excel. */
+/**
+ * Directeur des Études : délibération automatique (par semestre ou annuelle, session normale ou de
+ * rattrapage), validation des résultats, déverrouillage des notes, export Excel.
+ */
 @WebServlet("/directeur/deliberations")
 public class DeliberationController extends BaseController {
     private static final long serialVersionUID = 1L;
@@ -23,6 +28,8 @@ public class DeliberationController extends BaseController {
     @Inject
     private ReferentielService referentiel;
     @Inject
+    private NoteService notes;
+    @Inject
     private ExportService export;
     @Inject
     private ConfigurationSystem config;
@@ -31,13 +38,19 @@ public class DeliberationController extends BaseController {
     protected void doGet(HttpServletRequest req, HttpServletResponse resp) throws ServletException, IOException {
         req.setAttribute("classes", referentiel.classes());
         req.setAttribute("annee", config.anneeAcademique());
+        req.setAttribute("sessions", SessionNote.values());
         Long classeId = longParam(req, "classeId");
+        SessionNote session = enumParam(req, "session", SessionNote.class);
+        if (session == null) session = SessionNote.NORMALE;
+        int semestre = intParam(req, "semestre", 0);
+        req.setAttribute("session", session);
+        req.setAttribute("semestre", semestre);
         if (classeId != null) {
             if (param(req, "export") != null) {
                 try {
-                    download(resp, export.deliberationXlsx(classeId),
+                    download(resp, export.deliberationXlsx(classeId, session, semestre),
                             "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
-                            "deliberation-" + classeId + "-" + config.anneeAcademique() + ".xlsx");
+                            "deliberation-" + classeId + "-" + session + (semestre > 0 ? "-S" + semestre : "") + ".xlsx");
                 } catch (BusinessException e) {
                     flash(req, "error", e.getMessage());
                     redirect(req, resp, "/directeur/deliberations?classeId=" + classeId);
@@ -45,8 +58,11 @@ public class DeliberationController extends BaseController {
                 return;
             }
             req.setAttribute("classe", referentiel.trouverClasse(classeId));
-            req.setAttribute("resultats", deliberations.deliberer(classeId));
-            req.setAttribute("valide", deliberations.estValide(classeId));
+            req.setAttribute("semestres", deliberations.semestres(classeId));
+            req.setAttribute("resultats", deliberations.deliberer(classeId, session, semestre));
+            req.setAttribute("valide", deliberations.estValide(classeId, session));
+            req.setAttribute("nonValidees", deliberations.notesNonValidees(classeId, session));
+            req.setAttribute("matieres", referentiel.matieresDeClasse(classeId));
         }
         view(req, resp, "directeur/deliberations", "Délibérations");
     }
@@ -54,8 +70,17 @@ public class DeliberationController extends BaseController {
     @Override
     protected void doPost(HttpServletRequest req, HttpServletResponse resp) throws ServletException, IOException {
         Long classeId = longParam(req, "classeId");
-        attempt(req, "Résultats validés — génération des bulletins et envoi des emails en cours (asynchrone)",
-                () -> deliberations.valider(classeId));
-        redirect(req, resp, "/directeur/deliberations?classeId=" + classeId);
+        String action = param(req, "action");
+        SessionNote session = enumParam(req, "session", SessionNote.class);
+        if (session == null) session = SessionNote.NORMALE;
+        SessionNote s = session;
+        if ("deverrouiller".equals(action)) {
+            Long matiereId = longParam(req, "matiereId");
+            attempt(req, "Notes déverrouillées : l'enseignant peut les modifier", () -> notes.deverrouillerNotes(matiereId, s));
+        } else {
+            attempt(req, "Résultats validés — bulletins, emails et notifications en cours (asynchrone)",
+                    () -> deliberations.valider(classeId, s));
+        }
+        redirect(req, resp, "/directeur/deliberations?classeId=" + classeId + "&session=" + session);
     }
 }

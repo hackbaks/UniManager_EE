@@ -1,5 +1,6 @@
 package com.unimanager.ejb.service;
 
+import com.unimanager.ejb.config.ConfigurationSystem;
 import com.unimanager.ejb.dao.*;
 import com.unimanager.ejb.entity.*;
 import com.unimanager.ejb.exception.BusinessException;
@@ -11,6 +12,7 @@ import jakarta.inject.Inject;
 
 import java.math.BigDecimal;
 import java.util.List;
+import java.util.Map;
 
 /** Référentiel académique : filières, classes, UE, matières (écriture : Directeur des Études). */
 @Stateless
@@ -20,6 +22,12 @@ public class ReferentielService {
 
     @Inject
     private FiliereDao filiereDao;
+    @Inject
+    private NiveauDao niveauDao;
+    @Inject
+    private InscriptionDao inscriptionDao;
+    @Inject
+    private ConfigurationSystem config;
     @Inject
     private ClasseDao classeDao;
     @Inject
@@ -38,6 +46,17 @@ public class ReferentielService {
     @RolesAllowed({Roles.DIRECTEUR, Roles.SCOLARITE, Roles.ENSEIGNANT, Roles.ADMIN, Roles.COMPTABLE})
     public List<Filiere> filieres() {
         return filiereDao.findAllOrdered();
+    }
+
+    @RolesAllowed({Roles.DIRECTEUR, Roles.SCOLARITE, Roles.ENSEIGNANT, Roles.ADMIN, Roles.COMPTABLE})
+    public List<Niveau> niveaux() {
+        return niveauDao.findAllOrdered();
+    }
+
+    /** classeId -> effectif de l'année courante (inscriptions validées). */
+    @RolesAllowed({Roles.DIRECTEUR, Roles.SCOLARITE, Roles.ENSEIGNANT, Roles.ADMIN, Roles.COMPTABLE})
+    public Map<Long, Long> effectifs() {
+        return inscriptionDao.effectifsParClasse(config.anneeAcademique());
     }
 
     @RolesAllowed({Roles.DIRECTEUR, Roles.SCOLARITE, Roles.ENSEIGNANT, Roles.ADMIN, Roles.COMPTABLE})
@@ -87,11 +106,33 @@ public class ReferentielService {
     }
 
     @RolesAllowed(Roles.DIRECTEUR)
-    public Classe creerClasse(String code, String libelle, String niveau, Long filiereId) {
+    public Niveau creerNiveau(String code, String libelle, int ordre) {
+        Niveau n = new Niveau();
+        n.setCode(trim(code) == null ? null : trim(code).toUpperCase());
+        n.setLibelle(trim(libelle));
+        n.setOrdre(ordre);
+        ValidationUtil.check(n);
+        if (niveauDao.findByCode(n.getCode()).isPresent()) {
+            throw new BusinessException("Le niveau '" + n.getCode() + "' existe déjà");
+        }
+        niveauDao.save(n);
+        audit.log("NIVEAU_CREE", "Niveau", n.getId(), n.getCode());
+        return n;
+    }
+
+    /** Frais null = valeurs par défaut des paramètres système. */
+    @RolesAllowed(Roles.DIRECTEUR)
+    public Classe creerClasse(String code, String libelle, Long niveauId, Long filiereId,
+                              BigDecimal fraisInscription, BigDecimal fraisScolarite) {
+        if ((fraisInscription != null && fraisInscription.signum() < 0) || (fraisScolarite != null && fraisScolarite.signum() < 0)) {
+            throw new BusinessException("Les frais ne peuvent pas être négatifs");
+        }
         Classe c = new Classe();
         c.setCode(trim(code));
         c.setLibelle(trim(libelle));
-        c.setNiveau(trim(niveau));
+        c.setNiveau(niveauId == null ? null : niveauDao.require(niveauId));
+        c.setFraisInscription(fraisInscription);
+        c.setFraisScolarite(fraisScolarite);
         c.setFiliere(filiereDao.require(filiereId));
         ValidationUtil.check(c);
         if (classeDao.existsByCode(c.getCode())) {
@@ -151,9 +192,10 @@ public class ReferentielService {
     @RolesAllowed(Roles.DIRECTEUR)
     public void affecterEnseignant(Long matiereId, Long enseignantId) {
         Matiere m = matiereDao.require(matiereId);
+        String ancien = m.getEnseignant() == null ? "aucun" : m.getEnseignant().getNomComplet();
         m.setEnseignant(enseignantId == null ? null : enseignantDao.require(enseignantId));
-        audit.log("ENSEIGNANT_AFFECTE", "Matiere", m.getId(),
-                m.getCode() + " -> " + (m.getEnseignant() == null ? "aucun" : m.getEnseignant().getNomComplet()));
+        audit.logChange("ENSEIGNANT_AFFECTE", "Matiere", m.getId(), "Affectation de la matière " + m.getCode(), ancien,
+                m.getEnseignant() == null ? "aucun" : m.getEnseignant().getNomComplet());
     }
 
     @RolesAllowed(Roles.DIRECTEUR)

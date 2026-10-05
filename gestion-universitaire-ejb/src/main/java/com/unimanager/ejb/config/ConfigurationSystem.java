@@ -1,6 +1,8 @@
 package com.unimanager.ejb.config;
 
+import com.unimanager.ejb.calcul.MoyenneCalculator;
 import com.unimanager.ejb.exception.BusinessException;
+import com.unimanager.ejb.service.AuditService;
 import com.unimanager.ejb.security.Roles;
 import jakarta.annotation.PostConstruct;
 import jakarta.annotation.security.PermitAll;
@@ -37,6 +39,8 @@ public class ConfigurationSystem {
     public static final String FRAIS_INSCRIPTION = "frais.inscription";
     public static final String FRAIS_SCOLARITE = "frais.scolarite";
     public static final String SEUIL_VALIDATION = "seuil.validation";
+    public static final String SEUIL_REDOUBLEMENT = "seuil.redoublement";
+    public static final String CREDITS_DETTE_PCT = "dette.credits.pct";
     public static final String DEVISE = "devise";
     public static final String UNIVERSITE = "universite.nom";
     public static final String MAIL_EXPEDITEUR = "mail.expediteur";
@@ -48,6 +52,9 @@ public class ConfigurationSystem {
 
     @Inject
     private ParametreRepository repository;
+
+    @Inject
+    private AuditService audit;
 
     private static final class CacheEntry {
         final Object value;
@@ -78,6 +85,8 @@ public class ConfigurationSystem {
         d.put(FRAIS_INSCRIPTION, "50000");
         d.put(FRAIS_SCOLARITE, "300000");
         d.put(SEUIL_VALIDATION, "10");
+        d.put(SEUIL_REDOUBLEMENT, "8");
+        d.put(CREDITS_DETTE_PCT, "75");
         d.put(DEVISE, "FCFA");
         d.put(UNIVERSITE, "UniManager University");
         d.put(MAIL_EXPEDITEUR, "no-reply@unimanager.local");
@@ -112,6 +121,12 @@ public class ConfigurationSystem {
         return decimal(SEUIL_VALIDATION);
     }
 
+    /** Règles de décision du jury (admis / admis avec dette / redouble / ajourné). */
+    public MoyenneCalculator.Regles regles() {
+        return new MoyenneCalculator.Regles(seuilValidation(), decimal(SEUIL_REDOUBLEMENT),
+                decimal(CREDITS_DETTE_PCT).intValue());
+    }
+
     public String devise() {
         return parametres.get(DEVISE);
     }
@@ -137,15 +152,18 @@ public class ConfigurationSystem {
         if (ANNEE_ACADEMIQUE.equals(cle) && !v.matches("\\d{4}-\\d{4}")) {
             throw new BusinessException("L'année académique doit avoir la forme 2025-2026");
         }
-        if (FRAIS_INSCRIPTION.equals(cle) || FRAIS_SCOLARITE.equals(cle) || SEUIL_VALIDATION.equals(cle)) {
+        if (FRAIS_INSCRIPTION.equals(cle) || FRAIS_SCOLARITE.equals(cle) || SEUIL_VALIDATION.equals(cle)
+                || SEUIL_REDOUBLEMENT.equals(cle) || CREDITS_DETTE_PCT.equals(cle)) {
             try {
                 if (new BigDecimal(v).signum() < 0) throw new NumberFormatException();
             } catch (NumberFormatException e) {
                 throw new BusinessException("'" + cle + "' doit être un nombre positif");
             }
         }
+        String ancienne = parametres.get(cle);
         repository.enregistrer(cle, v);
         parametres.put(cle, v);
+        audit.logChange("PARAMETRE_MODIFIE", "ParametreSysteme", cle, "Modification du paramètre " + cle, ancienne, v);
         invalidate("");
     }
 

@@ -44,7 +44,7 @@ class PdfGeneratorTest {
     void genereUnRecuPdf() {
         Map<String, Object> p = new HashMap<>();
         for (String k : new String[]{"universite", "reference", "date", "etudiantNom", "matricule", "motif", "mode",
-                "montant", "devise", "annee", "totalPaye", "solde", "caissier"}) {
+                "montant", "tranche", "montantTotal", "devise", "annee", "totalPaye", "solde", "caissier"}) {
             p.put(k, k + " é");
         }
         byte[] pdf = PdfGenerator.recu(p);

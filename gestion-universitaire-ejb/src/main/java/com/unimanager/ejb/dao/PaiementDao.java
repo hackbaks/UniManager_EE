@@ -35,6 +35,16 @@ public class PaiementDao extends AbstractDao<Paiement> {
                 .setParameter("r", ref).getResultList());
     }
 
+    public List<Paiement> findByEtudiantAnneeAsc(Long etudiantId, String annee) {
+        return em.createQuery("SELECT p FROM Paiement p WHERE p.etudiant.id = :e AND p.anneeAcademique = :a ORDER BY p.tranche, p.id", Paiement.class)
+                .setParameter("e", etudiantId).setParameter("a", annee).getResultList();
+    }
+
+    public int countByEtudiantAnnee(Long etudiantId, String annee) {
+        return em.createQuery("SELECT COUNT(p) FROM Paiement p WHERE p.etudiant.id = :e AND p.anneeAcademique = :a", Long.class)
+                .setParameter("e", etudiantId).setParameter("a", annee).getSingleResult().intValue();
+    }
+
     public BigDecimal sumByAnnee(String annee) {
         BigDecimal r = em.createQuery("SELECT SUM(p.montant) FROM Paiement p WHERE p.anneeAcademique = :a", BigDecimal.class)
                 .setParameter("a", annee).getSingleResult();

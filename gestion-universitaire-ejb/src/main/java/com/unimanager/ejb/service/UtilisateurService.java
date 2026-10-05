@@ -80,7 +80,7 @@ public class UtilisateurService {
         if (u.hasRole(Roles.ENSEIGNANT) && enseignantDao.findByLogin(u.getLogin()).isEmpty()) {
             creerProfilEnseignant(u);
         }
-        audit.log("ROLES_MODIFIES", "Utilisateur", u.getId(), avant + " -> " + u.getRolesLibelle());
+        audit.logChange("ROLES_MODIFIES", "Utilisateur", u.getId(), "Modification des rôles de " + u.getLogin(), avant, u.getRolesLibelle());
         return u;
     }
 
@@ -89,8 +89,10 @@ public class UtilisateurService {
         if (!actif && u.getLogin().equals(identite.login())) {
             throw new BusinessException("Vous ne pouvez pas désactiver votre propre compte");
         }
+        boolean avant = u.isActif();
         u.setActif(actif);
-        audit.log(actif ? "UTILISATEUR_ACTIVE" : "UTILISATEUR_DESACTIVE", "Utilisateur", u.getId(), u.getLogin());
+        audit.logChange(actif ? "UTILISATEUR_ACTIVE" : "UTILISATEUR_DESACTIVE", "Utilisateur", u.getId(),
+                (actif ? "Activation" : "Désactivation") + " du compte " + u.getLogin(), avant ? "actif" : "désactivé", actif ? "actif" : "désactivé");
     }
 
     /** Génère un mot de passe temporaire, l'envoie par email (JMS) et le retourne à l'administrateur. */
@@ -98,7 +100,7 @@ public class UtilisateurService {
         Utilisateur u = utilisateurDao.require(id);
         String temporaire = Passwords.generateTemporary();
         u.setMotDePasse(Passwords.hash(temporaire));
-        notifications.notifier(NotificationService.TYPE_MOT_DE_PASSE, u.getEmail(),
+        notifications.notifier(NotificationService.TYPE_MOT_DE_PASSE, u.getLogin(), u.getEmail(),
                 "UniManager — réinitialisation de votre mot de passe",
                 "Bonjour " + u.getNomComplet() + ",\n\nVotre mot de passe a été réinitialisé.\nLogin : " + u.getLogin()
                         + "\nMot de passe temporaire : " + temporaire

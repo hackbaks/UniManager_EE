@@ -31,7 +31,7 @@ public class ResultatController extends BaseController {
             Etudiant e = identite.etudiantCourant();
             req.setAttribute("etudiant", e);
             req.setAttribute("bulletins", bulletins.mesBulletins());
-            req.setAttribute("historique", paiements.historique(e.getId()));
+            req.setAttribute("echeancier", paiements.echeancier(e.getId()));
             req.setAttribute("solde", paiements.solde(e.getId()));
             try {
                 req.setAttribute("resultat", bulletins.monResultatCourant());

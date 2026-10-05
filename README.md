@@ -24,10 +24,11 @@ gestion-universitaire/                     (parent Maven)
 │       ├── report/      PdfGenerator (JasperReports)   +   resources/reports/*.jrxml
 │       └── dto, util, exception, security
 ├── gestion-universitaire-web/
-│   ├── com.unimanager.web.controller/     ── CONTRÔLEURS  (servlets MVC : Login, Dashboard, Etudiant, Inscription,
-│   │                                         Paiement, Referentiel, Deliberation, Note, Resultat, Utilisateur...)
+│   ├── com.unimanager.web.controller/     ── CONTRÔLEURS  (servlets MVC : Login, Dashboard, Etudiant, FicheEtudiant, Photo,
+│   │                                         Inscription, Paiement, Referentiel, Enseignant, Cours, Note, Deliberation,
+│   │                                         Resultat, Rapport, Notification, Utilisateur, Parametre, Audit)
 │   ├── com.unimanager.web.controller.api/ ── CONTRÔLEURS REST (JAX-RS : /api/auth, etudiants, notes, paiements, bulletins)
-│   ├── com.unimanager.web.filter/         Filtres : encodage UTF-8, en-têtes de sécurité, CSRF
+│   ├── com.unimanager.web.filter/         Filtres : encodage UTF-8, en-têtes de sécurité, CSRF, pastille de notifications
 │   └── webapp/WEB-INF/views/              ── VUES (JSP + JSTL, mise en page layout/header|footer)
 └── gestion-universitaire-ear/             Assemblage → gestion-universitaire.ear
 ```
@@ -35,16 +36,53 @@ gestion-universitaire/                     (parent Maven)
 Un contrôleur lit la requête, appelle un service EJB (le modèle), dépose le résultat en attribut de requête
 puis délègue l'affichage à une vue JSP. Les vues n'appellent jamais le modèle directement.
 
+## Fonctionnalités (15 modules)
+
+| Module | Contenu |
+|---|---|
+| 1. Authentification et rôles | création de comptes, connexion/déconnexion (Elytron + BCrypt), changement et réinitialisation de mot de passe, attribution des rôles, désactivation d'un compte |
+| 2. Étudiants | enregistrement, modification, fiche, **recherche avancée** (matricule, nom, filière, classe, année, statut d'inscription), **archivage/restauration**, **photo d'identité** (JPEG/PNG ≤ 1 Mo), sexe, adresse |
+| 3. Filières et classes | filières, **niveaux L1 à M2**, classes (frais propres à la classe optionnels), affectation des étudiants via les inscriptions, **effectifs** |
+| 4. Enseignants | enregistrement, affectation aux matières, cours enseignés, classes attribuées (vue Directeur et vue Enseignant) |
+| 5. Matières et UE | UE (crédits, semestre), matières, coefficients, affectation à une classe (via l'UE) et à un enseignant |
+| 6. Inscriptions | inscription et réinscription (panier Stateful), **validation**, **changement de classe**, **historique** |
+| 7. Paiements | frais par classe, **paiement en plusieurs tranches** (échéancier : versement n°, cumul, reste), reçus PDF, soldes |
+| 8. Notes | saisie et modification par l'enseignant, **validation des notes** (verrouillage), déverrouillage par le Directeur, **sessions normale et de rattrapage** (meilleure note retenue), moyennes et crédits automatiques |
+| 9. Délibération | moyennes **semestrielles** et **annuelles**, décision automatique (Admis / Admis avec dette / Ajourné / Redouble), classement |
+| 10. Bulletins PDF | bulletin semestriel, bulletin annuel, relevé de notes (infos étudiant, notes, moyennes, rang, décision) |
+| 11. Tableaux de bord | Admin (étudiants, enseignants, utilisateurs, inscriptions) · Comptabilité (encaissé, reste, recettes par mois/motif) · Direction (taux de réussite, classement des filières, effectifs par niveau) |
+| 12. Notifications | confirmation d'inscription, validation de paiement, publication des résultats, disponibilité du bulletin — par **email** et **notification interne** (cloche 🔔) |
+| 13. Recherche avancée | écran Étudiants et `GET /api/etudiants?q&filiereId&classeId&annee&statut&archives` |
+| 14. Audit | qui, quand, quelle action, **ancienne valeur → nouvelle valeur** (notes, fiches, rôles, classes, paramètres...) |
+| 15. Rapports | étudiants inscrits / non inscrits / débiteurs, taux de réussite par classe et par filière, recettes ; export **PDF** et **Excel** |
+
+### Décision du jury (règles par défaut, modifiables dans *Paramètres*)
+
+| Décision | Condition |
+|---|---|
+| Admis | moyenne ≥ `seuil.validation` (10) et tous les crédits validés |
+| Admis avec dette | moyenne ≥ 10, au moins `dette.credits.pct` % (75) des crédits validés |
+| Redouble | moyenne ≥ 10 mais trop peu de crédits, ou moyenne ≥ `seuil.redoublement` (8) |
+| Ajourné | moyenne < 8 |
+
+Une UE est validée si sa moyenne ≥ 10. Moyenne d'UE = Σ(note × coef) / Σ coef ; moyenne générale = Σ(moyenne UE × crédits) / Σ crédits.
+Une note manquante rend le résultat *Incomplet* : rien n'est calculé ni validé. Pour le **taux de réussite**, « réussite » =
+Admis ou Admis avec dette ; un étudiant passé par le rattrapage est compté sur son résultat de rattrapage.
+
+### Workflow des notes
+saisie (modifiable) → **validation par l'enseignant** (verrouillée) → **validation des résultats par le Directeur** (bulletins,
+notifications) → session de rattrapage possible (saisie, validation, délibération) → résultats finaux.
+
 ## Rôles et droits
 
 | Rôle | Accès |
 |---|---|
-| ADMIN | utilisateurs, rôles, paramètres système (année, frais, seuil...), journal d'audit |
-| SCOLARITE | création/validation des dossiers, inscriptions et réinscriptions (panier) |
-| COMPTABLE | enregistrement des paiements, historique, reçus PDF, export Excel |
-| DIRECTEUR | filières/classes/UE/matières, délibérations, validation des résultats, export Excel |
-| ENSEIGNANT | saisie des notes de **ses** matières |
-| ETUDIANT | consultation de **ses** résultats, bulletins PDF, paiements |
+| ADMIN | utilisateurs, rôles, paramètres système, audit, tableau de bord, rapports |
+| SCOLARITE | dossiers étudiants, photos, archivage, inscriptions et validation, changement de classe, rapports (inscrits / non-inscrits) |
+| COMPTABLE | paiements par tranches, reçus, rapports financiers (débiteurs, recettes) |
+| DIRECTEUR | filières/niveaux/classes/UE/matières, enseignants, délibérations, déverrouillage des notes, rapports de réussite |
+| ENSEIGNANT | cours et classes attribués, saisie et validation des notes de **ses** matières |
+| ETUDIANT | **sa** fiche, résultats, bulletins PDF, paiements, notifications |
 
 Contrôle à trois niveaux : `security-constraint` (web.xml) → `@RolesAllowed` (EJB) → vérification de propriété
 (un étudiant ne lit que ses données, un enseignant ne note que ses matières).
@@ -83,13 +121,16 @@ mvn clean package          # tests unitaires + gestion-universitaire-ear/target/
    `unimanager.admin.password` n'est pas fourni : **à changer**, menu « Mon profil »).
 
 Le schéma est créé par Hibernate au déploiement (`hibernate.hbm2ddl.auto=update`, voir `persistence.xml`) ;
-passer à `validate` en production.
+passer à `validate` en production. Les évolutions de schéma (nouvelles colonnes obligatoires) demandent une migration
+sur une base déjà peuplée : le projet n'a pas encore d'outil de migration (Flyway/Liquibase).
 
 ## Flux asynchrone
 
-* Le Directeur valide les résultats → un message JMS par bulletin (`BulletinQueue`) → `BulletinGeneratorMDB` génère le
-  PDF (Jasper), le stocke et l'envoie par email. Échec : 5 redistributions puis dead-letter queue.
-* Paiement enregistré → message sur `NotificationTopic` (abonnement durable) → `NotificationMDB` → email avec reçu PDF.
+* Le Directeur valide les résultats → un message JMS par bulletin (annuel et semestriels, `BulletinQueue`) →
+  `BulletinGeneratorMDB` génère le PDF (Jasper) et le stocke ; pour le bulletin annuel : email avec PDF + notification interne.
+  Échec : 5 redistributions puis dead-letter queue.
+* Inscription validée, paiement enregistré, résultats publiés → message sur `NotificationTopic` (abonnement durable) →
+  `NotificationMDB` → notification interne + email (avec le reçu PDF pour un paiement).
 * Les envois JMS sont dans la transaction JTA : le message n'est publié qu'après le commit des données.
 
 ## API REST (`/unimanager/api`)
@@ -100,16 +141,19 @@ Session par cookie après `POST /api/auth/login` ; les requêtes d'écriture doi
 | Méthode | Chemin |
 |---|---|
 | POST / GET | `/auth/login` (`{login, motDePasse}`) · `/auth/logout` · `/auth/me` |
-| GET POST PUT DELETE | `/etudiants[/{id}]` (+ `POST /{id}/valider`, `/{id}/rejeter`) |
-| POST / GET | `/notes` (`{matiereId, etudiantId, valeur}`) · `/notes/{etudiant}` |
+| GET POST PUT DELETE | `/etudiants[/{id}]` — recherche : `?q&filiereId&classeId&annee&statut=INSCRIT\|EN_ATTENTE\|NON_INSCRIT&archives` (+ `POST /{id}/valider`, `/{id}/rejeter`, `/{id}/archiver`) |
+| POST / GET | `/notes` (`{matiereId, etudiantId, valeur, session?}`, session = NORMALE ou RATTRAPAGE) · `/notes/{etudiant}` |
 | POST / GET | `/paiements` · `/paiements/{id}` · `/paiements/{id}/recu` (PDF) · `/paiements?etudiantId=` |
 | GET | `/bulletins/{id}` (PDF) · `/bulletins/{id}/releve` (PDF) · `/bulletins?etudiantId=` |
 
 ## Tests
 
-* `mvn test` : calcul des moyennes, génération PDF Jasper (accents), BCrypt.
-* `python3 tests/e2e_smoke.py` : scénario complet contre un serveur déployé (comptes des 5 rôles, panier d'inscription,
-  paiement, notes, délibération, MDB, bulletins PDF, contrôles d'accès, CSRF).
+* `mvn test` : règles de décision et calcul des moyennes, génération PDF Jasper (accents), exports Excel/PDF, BCrypt.
+* `python3 tests/e2e_smoke.py` (134 vérifications) : scénario complet contre un serveur déployé — comptes des rôles, niveaux/
+  classes/UE, photos, recherche et archivage, panier, validation et changement de classe, paiements en tranches, notes
+  (modification, validation, rattrapage), délibération (4 décisions, classement), bulletins PDF, notifications, tableaux de
+  bord, rapports, audit, contrôles d'accès, CSRF. `MAIL_DIR=<dossier>` vérifie aussi les emails d'un SMTP de capture.
+  À lancer sur une base **vide** (certains totaux sont globaux).
 
 ## Sécurité
 

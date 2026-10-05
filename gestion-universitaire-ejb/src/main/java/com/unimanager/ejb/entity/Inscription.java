@@ -30,6 +30,16 @@ public class Inscription extends BaseEntity {
     @Column(nullable = false, length = 20)
     private TypeInscription type = TypeInscription.INSCRIPTION;
 
+    @Enumerated(EnumType.STRING)
+    @Column(nullable = false, length = 20)
+    private StatutInscription statut = StatutInscription.EN_ATTENTE;
+
+    @Column(name = "date_validation")
+    private LocalDateTime dateValidation;
+
+    @Column(name = "valide_par", length = 60)
+    private String validePar;
+
     /** Montant total dû (frais d'inscription + scolarité) figé à l'inscription. */
     @Column(name = "frais_total", nullable = false, precision = 12, scale = 2)
     private BigDecimal fraisTotal = BigDecimal.ZERO;

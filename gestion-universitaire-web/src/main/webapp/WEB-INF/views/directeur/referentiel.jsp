@@ -15,18 +15,37 @@
 </div>
 
 <div class="card">
+  <h2>Niveaux</h2>
+  <form method="post" action="${ctx}/directeur/referentiel" class="form-row">
+    <input type="hidden" name="_csrf" value="${csrfToken}"><input type="hidden" name="action" value="niveau">
+    <label>Code <input name="code" required maxlength="10" placeholder="L1"></label>
+    <label>Libellé <input name="libelle" required placeholder="Licence 1"></label>
+    <label>Ordre <input type="number" name="ordre" min="1" value="1" style="min-width:80px"></label>
+    <button type="submit">Ajouter</button>
+  </form>
+  <table><tr><th>Ordre</th><th>Code</th><th>Libellé</th></tr>
+    <c:forEach var="n" items="${niveaux}"><tr><td>${n.ordre}</td><td><c:out value="${n.code}"/></td><td><c:out value="${n.libelle}"/></td></tr></c:forEach>
+  </table>
+</div>
+
+<div class="card">
   <h2>Classes</h2>
   <form method="post" action="${ctx}/directeur/referentiel" class="form-row">
     <input type="hidden" name="_csrf" value="${csrfToken}"><input type="hidden" name="action" value="classe">
     <label>Code <input name="code" required maxlength="30"></label>
     <label>Libellé <input name="libelle" required></label>
-    <label>Niveau <input name="niveau" placeholder="L1" maxlength="10"></label>
+    <label>Niveau <select name="niveauId" required><c:forEach var="n" items="${niveaux}"><option value="${n.id}"><c:out value="${n.code}"/></option></c:forEach></select></label>
     <label>Filière <select name="filiereId" required><c:forEach var="f" items="${filieres}"><option value="${f.id}"><c:out value="${f.code}"/></option></c:forEach></select></label>
+    <label>Frais d'inscription <input name="fraisInscription" placeholder="par défaut" inputmode="decimal" style="min-width:110px"></label>
+    <label>Frais de scolarité <input name="fraisScolarite" placeholder="par défaut" inputmode="decimal" style="min-width:110px"></label>
     <button type="submit">Ajouter</button>
   </form>
-  <table><tr><th>Code</th><th>Libellé</th><th>Niveau</th><th>Filière</th></tr>
-    <c:forEach var="c" items="${classes}"><tr><td><c:out value="${c.code}"/></td><td><c:out value="${c.libelle}"/></td><td><c:out value="${c.niveau}"/></td><td><c:out value="${c.filiere.code}"/></td></tr></c:forEach>
+  <table><tr><th>Code</th><th>Libellé</th><th>Niveau</th><th>Filière</th><th class="num">Frais inscr.</th><th class="num">Frais scol.</th><th class="num">Effectif</th></tr>
+    <c:forEach var="c" items="${classes}"><tr><td><c:out value="${c.code}"/></td><td><c:out value="${c.libelle}"/></td><td><c:out value="${c.niveau.code}"/></td><td><c:out value="${c.filiere.code}"/></td>
+      <td class="num">${empty c.fraisInscription ? 'défaut' : u:money(c.fraisInscription)}</td><td class="num">${empty c.fraisScolarite ? 'défaut' : u:money(c.fraisScolarite)}</td>
+      <td class="num"><b>${empty effectifs[c.id] ? 0 : effectifs[c.id]}</b></td></tr></c:forEach>
   </table>
+  <p class="muted">Effectif = inscriptions validées pour l'année en cours. Les étudiants sont affectés aux classes via « Inscriptions ».</p>
 </div>
 
 <div class="card">

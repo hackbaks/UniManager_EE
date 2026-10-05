@@ -26,7 +26,14 @@ public class NoteResource {
         if (body == null || body.matiereId == null || body.etudiantId == null || body.valeur == null) {
             throw new BadRequestException("matiereId, etudiantId et valeur sont requis");
         }
-        NoteDTO saved = NoteDTO.from(service.saisir(body.matiereId, body.etudiantId, body.valeur));
+        com.unimanager.ejb.entity.SessionNote session;
+        try {
+            session = body.session == null ? com.unimanager.ejb.entity.SessionNote.NORMALE
+                    : com.unimanager.ejb.entity.SessionNote.valueOf(body.session);
+        } catch (IllegalArgumentException e) {
+            throw new BadRequestException("session invalide (NORMALE ou RATTRAPAGE)");
+        }
+        NoteDTO saved = NoteDTO.from(service.saisir(body.matiereId, body.etudiantId, body.valeur, session));
         return Response.status(Response.Status.CREATED).entity(saved).build();
     }
 

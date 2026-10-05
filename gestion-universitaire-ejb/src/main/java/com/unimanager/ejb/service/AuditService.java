@@ -39,6 +39,24 @@ public class AuditService {
         dao.save(a);
     }
 
+    /** Journalise une modification avec l'ancienne et la nouvelle valeur. */
+    @PermitAll
+    public void logChange(String action, String entite, Object entiteId, String description, String ancienne, String nouvelle) {
+        AuditLog a = new AuditLog();
+        a.setUtilisateur(currentUser());
+        a.setAction(action);
+        a.setEntite(entite);
+        a.setEntiteId(entiteId == null ? null : String.valueOf(entiteId));
+        a.setDetails(tronquer(description, 1000));
+        a.setAncienneValeur(tronquer(ancienne, 500));
+        a.setNouvelleValeur(tronquer(nouvelle, 500));
+        dao.save(a);
+    }
+
+    private static String tronquer(String s, int max) {
+        return s != null && s.length() > max ? s.substring(0, max) : s;
+    }
+
     @RolesAllowed(Roles.ADMIN)
     public List<AuditLog> rechercher(String utilisateur, String action, int max) {
         return dao.search(utilisateur, action, max);

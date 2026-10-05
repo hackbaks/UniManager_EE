@@ -1,8 +1,8 @@
 package com.unimanager.ejb.dao;
 
 import jakarta.annotation.security.PermitAll;
-import com.unimanager.ejb.entity.Etudiant;
-import com.unimanager.ejb.entity.StatutDossier;
+import com.unimanager.ejb.dto.CritereRecherche;
+import com.unimanager.ejb.entity.*;
 import jakarta.ejb.Stateless;
 
 import java.util.List;
@@ -15,16 +15,66 @@ public class EtudiantDao extends AbstractDao<Etudiant> {
         super(Etudiant.class);
     }
 
-    /** Recherche par nom, prénom, matricule ou email (insensible à la casse). */
-    public List<Etudiant> search(String q, int max) {
-        if (q == null || q.isBlank()) {
-            return em.createQuery("SELECT e FROM Etudiant e ORDER BY e.dateCreation DESC, e.id DESC", Etudiant.class)
-                    .setMaxResults(max).getResultList();
+    /**
+     * Recherche avancée. Les filtres filière / classe / statut d'inscription portent sur les inscriptions
+     * de l'année demandée (année courante par défaut, fournie par l'appelant).
+     */
+    public List<Etudiant> rechercher(CritereRecherche c, String anneeCourante, int max) {
+        String annee = c.getAnnee() == null || c.getAnnee().isBlank() ? anneeCourante : c.getAnnee().trim();
+        StringBuilder jpql = new StringBuilder("SELECT e FROM Etudiant e WHERE 1=1");
+        if (!c.isInclureArchives()) {
+            jpql.append(" AND e.archive = false");
         }
-        return em.createQuery("SELECT e FROM Etudiant e WHERE LOWER(e.nom) LIKE :q OR LOWER(e.prenom) LIKE :q "
-                        + "OR LOWER(e.matricule) LIKE :q OR LOWER(e.email) LIKE :q ORDER BY e.nom, e.prenom", Etudiant.class)
-                .setParameter("q", "%" + q.trim().toLowerCase() + "%")
-                .setMaxResults(max).getResultList();
+        boolean q = c.getQ() != null && !c.getQ().isBlank();
+        if (q) {
+            jpql.append(" AND (LOWER(e.nom) LIKE :q OR LOWER(e.prenom) LIKE :q OR LOWER(e.matricule) LIKE :q OR LOWER(e.email) LIKE :q)");
+        }
+        CritereRecherche.StatutRecherche st = c.getStatutInscription();
+        String base = " FROM Inscription i WHERE i.etudiant = e AND i.anneeAcademique = :annee";
+        if (c.getClasseId() != null) base += " AND i.classe.id = :classe";
+        if (c.getFiliereId() != null) base += " AND i.classe.filiere.id = :filiere";
+        boolean filtreStructure = c.getClasseId() != null || c.getFiliereId() != null;
+        if (st == CritereRecherche.StatutRecherche.NON_INSCRIT) {
+            jpql.append(" AND NOT EXISTS (SELECT i.id").append(base).append(")");
+        } else if (st != null) {
+            jpql.append(" AND EXISTS (SELECT i.id").append(base).append(" AND i.statut = :statut)");
+        } else if (filtreStructure) {
+            jpql.append(" AND EXISTS (SELECT i.id").append(base).append(")");
+        }
+        jpql.append(" ORDER BY e.nom, e.prenom");
+        var query = em.createQuery(jpql.toString(), Etudiant.class);
+        if (q) query.setParameter("q", "%" + c.getQ().trim().toLowerCase() + "%");
+        if (query.getParameters().stream().anyMatch(p -> "annee".equals(p.getName()))) query.setParameter("annee", annee);
+        if (c.getClasseId() != null) query.setParameter("classe", c.getClasseId());
+        if (c.getFiliereId() != null) query.setParameter("filiere", c.getFiliereId());
+        if (st == CritereRecherche.StatutRecherche.INSCRIT) query.setParameter("statut", StatutInscription.VALIDEE);
+        if (st == CritereRecherche.StatutRecherche.EN_ATTENTE) query.setParameter("statut", StatutInscription.EN_ATTENTE);
+        return query.setMaxResults(max).getResultList();
+    }
+
+    /** Étudiants au dossier validé, non archivés, sans aucune inscription pour l'année. */
+    public List<Etudiant> nonInscrits(String annee) {
+        return em.createQuery("SELECT e FROM Etudiant e WHERE e.archive = false AND e.statut = com.unimanager.ejb.entity.StatutDossier.VALIDE "
+                        + "AND NOT EXISTS (SELECT i.id FROM Inscription i WHERE i.etudiant = e AND i.anneeAcademique = :a) "
+                        + "ORDER BY e.nom, e.prenom", Etudiant.class)
+                .setParameter("a", annee).getResultList();
+    }
+
+    public Optional<EtudiantPhoto> findPhoto(Long etudiantId) {
+        return first(em.createQuery("SELECT p FROM EtudiantPhoto p WHERE p.etudiant.id = :e", EtudiantPhoto.class)
+                .setParameter("e", etudiantId).getResultList());
+    }
+
+    public void savePhoto(EtudiantPhoto p) {
+        if (p.getId() == null) em.persist(p); else em.merge(p);
+    }
+
+    public void removePhoto(EtudiantPhoto p) {
+        em.remove(em.contains(p) ? p : em.merge(p));
+    }
+
+    public long countActifs() {
+        return em.createQuery("SELECT COUNT(e) FROM Etudiant e WHERE e.archive = false", Long.class).getSingleResult();
     }
 
     public Optional<Etudiant> findByLogin(String login) {

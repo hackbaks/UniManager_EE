@@ -10,6 +10,7 @@ import jakarta.servlet.http.HttpServletResponse;
 
 import java.io.IOException;
 
+/** Tableau de bord : Administrateur, Comptabilité et Direction ont chacun leurs indicateurs. */
 @WebServlet("/app/dashboard")
 public class DashboardController extends BaseController {
     private static final long serialVersionUID = 1L;
@@ -23,10 +24,14 @@ public class DashboardController extends BaseController {
     protected void doGet(HttpServletRequest req, HttpServletResponse resp) throws ServletException, IOException {
         req.setAttribute("annee", config.anneeAcademique());
         req.setAttribute("devise", config.devise());
-        boolean voitStats = req.isUserInRole("ADMIN") || req.isUserInRole("DIRECTEUR")
-                || req.isUserInRole("COMPTABLE") || req.isUserInRole("SCOLARITE");
-        if (voitStats) {
-            req.setAttribute("stats", statistiques.tableauDeBord());
+        if (req.isUserInRole("ADMIN")) {
+            req.setAttribute("statsAdmin", statistiques.tableauAdmin());
+        }
+        if (req.isUserInRole("COMPTABLE")) {
+            req.setAttribute("statsCompta", statistiques.tableauComptabilite());
+        }
+        if (req.isUserInRole("DIRECTEUR")) {
+            req.setAttribute("statsDirection", statistiques.tableauDirection());
         }
         view(req, resp, "dashboard", "Tableau de bord");
     }

@@ -39,16 +39,32 @@ public class CalculMoyenneService {
     @Inject
     private ConfigurationSystem config;
 
+    /** Résultats annuels de la session normale. */
     public List<ResultatEtudiant> pourClasse(Long classeId, String annee) {
-        List<UE> ues = ueDao.findByClasse(classeId);
+        return pourClasse(classeId, annee, SessionNote.NORMALE, 0);
+    }
+
+    /**
+     * Calcule les résultats de tous les étudiants inscrits (inscription validée) d'une classe.
+     *
+     * @param session  NORMALE : notes de la session normale ; RATTRAPAGE : meilleure note entre normale et rattrapage
+     * @param semestre 0 = année complète, sinon uniquement les UE du semestre donné
+     */
+    public List<ResultatEtudiant> pourClasse(Long classeId, String annee, SessionNote session, int semestre) {
+        List<UE> ues = ueDao.findByClasse(classeId).stream()
+                .filter(u -> semestre == 0 || u.getSemestre() == semestre).collect(Collectors.toList());
         Map<Long, List<Matiere>> matieresParUe = matiereDao.findByClasse(classeId).stream()
                 .collect(Collectors.groupingBy(m -> m.getUe().getId()));
-        // etudiantId -> (matiereId -> note)
+        // etudiantId -> matiereId -> note effective
         Map<Long, Map<Long, BigDecimal>> notes = new HashMap<>();
         for (Note n : noteDao.findByClasseAnnee(classeId, annee)) {
-            notes.computeIfAbsent(n.getEtudiant().getId(), k -> new HashMap<>()).put(n.getMatiere().getId(), n.getValeur());
+            if (n.getSession() == SessionNote.RATTRAPAGE && session == SessionNote.NORMALE) {
+                continue;
+            }
+            notes.computeIfAbsent(n.getEtudiant().getId(), k -> new HashMap<>())
+                    .merge(n.getMatiere().getId(), n.getValeur(), BigDecimal::max);
         }
-        BigDecimal seuil = config.seuilValidation();
+        MoyenneCalculator.Regles regles = config.regles();
 
         List<Inscription> inscriptions = inscriptionDao.findByClasseAnnee(classeId, annee);
         Map<Etudiant, Resultat> calculs = new LinkedHashMap<>();
@@ -61,7 +77,7 @@ public class CalculMoyenneService {
                         .collect(Collectors.toList());
                 inputs.add(new UeInput(ue.getCode(), ue.getIntitule(), ue.getCredits(), ms));
             }
-            calculs.put(i.getEtudiant(), MoyenneCalculator.calculer(inputs, seuil));
+            calculs.put(i.getEtudiant(), MoyenneCalculator.calculer(inputs, regles));
         }
 
         int effectif = calculs.size();
@@ -81,9 +97,13 @@ public class CalculMoyenneService {
     }
 
     public ResultatEtudiant pourEtudiant(Long etudiantId, String annee) {
+        return pourEtudiant(etudiantId, annee, SessionNote.NORMALE, 0);
+    }
+
+    public ResultatEtudiant pourEtudiant(Long etudiantId, String annee, SessionNote session, int semestre) {
         Inscription i = inscriptionDao.findByEtudiantAnnee(etudiantId, annee)
                 .orElseThrow(() -> new BusinessException("Cet étudiant n'est pas inscrit pour " + annee));
-        return pourClasse(i.getClasse().getId(), annee).stream()
+        return pourClasse(i.getClasse().getId(), annee, session, semestre).stream()
                 .filter(r -> r.getEtudiant().getId().equals(etudiantId)).findFirst()
                 .orElseThrow(() -> new BusinessException("Résultat introuvable"));
     }

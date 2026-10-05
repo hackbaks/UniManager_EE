@@ -38,4 +38,10 @@ public class AuditLog implements Serializable {
 
     @Column(length = 1000)
     private String details;
+
+    @Column(name = "ancienne_valeur", length = 500)
+    private String ancienneValeur;
+
+    @Column(name = "nouvelle_valeur", length = 500)
+    private String nouvelleValeur;
 }

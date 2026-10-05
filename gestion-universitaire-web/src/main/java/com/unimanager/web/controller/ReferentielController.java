@@ -20,6 +20,8 @@ public class ReferentielController extends BaseController {
     @Override
     protected void doGet(HttpServletRequest req, HttpServletResponse resp) throws ServletException, IOException {
         req.setAttribute("filieres", service.filieres());
+        req.setAttribute("niveaux", service.niveaux());
+        req.setAttribute("effectifs", service.effectifs());
         req.setAttribute("classes", service.classes());
         req.setAttribute("ues", service.ues());
         req.setAttribute("matieres", service.matieres());
@@ -34,9 +36,13 @@ public class ReferentielController extends BaseController {
         try {
             switch (action) {
                 case "filiere" -> attempt(req, "Filière créée", () -> service.creerFiliere(param(req, "code"), param(req, "libelle")));
+                case "niveau" -> attempt(req, "Niveau créé", () -> service.creerNiveau(param(req, "code"), param(req, "libelle"), intParam(req, "ordre", 1)));
                 case "classe" -> {
                     Long filiereId = longParam(req, "filiereId");
-                    attempt(req, "Classe créée", () -> service.creerClasse(param(req, "code"), param(req, "libelle"), param(req, "niveau"), filiereId));
+                    Long niveauId = longParam(req, "niveauId");
+                    var fraisIns = decimalParam(req, "fraisInscription");
+                    var fraisSco = decimalParam(req, "fraisScolarite");
+                    attempt(req, "Classe créée", () -> service.creerClasse(param(req, "code"), param(req, "libelle"), niveauId, filiereId, fraisIns, fraisSco));
                 }
                 case "ue" -> {
                     int credits = intParam(req, "credits", 0);

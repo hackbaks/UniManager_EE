@@ -15,6 +15,12 @@ public class BulletinDTO {
     public int creditsTotal;
     public String mention;
     public String decision;
+    public String decisionLibelle;
+    /** SEMESTRIEL ou ANNUEL */
+    public String type;
+    /** numéro du semestre, 0 pour le bulletin annuel */
+    public int semestre;
+    public String session;
     public int rang;
     public int effectif;
 
@@ -30,6 +36,10 @@ public class BulletinDTO {
         d.creditsTotal = b.getCreditsTotal();
         d.mention = b.getMention();
         d.decision = b.getDecision().name();
+        d.decisionLibelle = b.getDecision().getLibelle();
+        d.type = b.getType().name();
+        d.semestre = b.getSemestre();
+        d.session = b.getSession().name();
         d.rang = b.getRang();
         d.effectif = b.getEffectif();
         return d;

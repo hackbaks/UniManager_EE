@@ -1,5 +1,6 @@
 package com.unimanager.web.controller.api;
 
+import com.unimanager.ejb.dto.CritereRecherche;
 import com.unimanager.ejb.entity.Etudiant;
 import com.unimanager.ejb.service.EtudiantService;
 import com.unimanager.web.controller.api.dto.EtudiantDTO;
@@ -29,8 +30,21 @@ public class EtudiantResource {
     private UriInfo uriInfo;
 
     @GET
-    public List<EtudiantDTO> lister(@QueryParam("q") String q) {
-        return service.rechercher(q).stream().map(EtudiantDTO::from).collect(Collectors.toList());
+    public List<EtudiantDTO> lister(@QueryParam("q") String q, @QueryParam("filiereId") Long filiereId,
+                                    @QueryParam("classeId") Long classeId, @QueryParam("annee") String annee,
+                                    @QueryParam("statut") String statut, @QueryParam("archives") boolean archives) {
+        CritereRecherche c = new CritereRecherche();
+        c.setQ(q);
+        c.setFiliereId(filiereId);
+        c.setClasseId(classeId);
+        c.setAnnee(annee);
+        c.setInclureArchives(archives);
+        try {
+            c.setStatutInscription(statut == null || statut.isBlank() ? null : CritereRecherche.StatutRecherche.valueOf(statut));
+        } catch (IllegalArgumentException e) {
+            throw new BadRequestException("statut invalide (INSCRIT, EN_ATTENTE ou NON_INSCRIT)");
+        }
+        return service.rechercher(c).stream().map(EtudiantDTO::from).collect(Collectors.toList());
     }
 
     @GET
@@ -63,6 +77,13 @@ public class EtudiantResource {
     @Path("/{id}/valider")
     public EtudiantDTO valider(@PathParam("id") Long id) {
         return EtudiantDTO.from(service.valider(id));
+    }
+
+    @POST
+    @Path("/{id}/archiver")
+    public Response archiver(@PathParam("id") Long id) {
+        service.archiver(id);
+        return Response.noContent().build();
     }
 
     @POST

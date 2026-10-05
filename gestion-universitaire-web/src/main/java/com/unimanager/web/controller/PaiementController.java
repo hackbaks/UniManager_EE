@@ -43,7 +43,7 @@ public class PaiementController extends BaseController {
         if (etudiantId != null) {
             Etudiant e = etudiants.trouver(etudiantId);
             req.setAttribute("etudiant", e);
-            req.setAttribute("historique", paiements.historique(etudiantId));
+            req.setAttribute("echeancier", paiements.echeancier(etudiantId));
             req.setAttribute("solde", paiements.solde(etudiantId));
         }
         req.setAttribute("recents", paiements.recents(15));

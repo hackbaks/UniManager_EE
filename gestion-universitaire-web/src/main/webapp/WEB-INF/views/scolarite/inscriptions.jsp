@@ -62,24 +62,46 @@
       </table>
       <form method="post" action="${ctx}/scolarite/inscriptions" class="form-row" style="margin-top:12px">
         <input type="hidden" name="_csrf" value="${csrfToken}">
-        <button name="action" value="valider" type="submit">Valider le panier</button>
+        <button name="action" value="valider-panier" type="submit">Enregistrer les inscriptions du panier</button>
         <button class="secondary" name="action" value="vider" type="submit">Vider</button>
       </form>
     </c:otherwise>
   </c:choose>
 </div>
 <div class="card">
-  <h2>Inscriptions de l'année (${fn:length(inscriptions)})</h2>
+  <h2>3. Inscriptions de l'année (${fn:length(inscriptions)})</h2>
+  <form method="post" action="${ctx}/scolarite/inscriptions" style="margin-bottom:10px">
+    <input type="hidden" name="_csrf" value="${csrfToken}"><input type="hidden" name="action" value="valider-toutes">
+    <button class="small" type="submit">Valider toutes les inscriptions en attente</button>
+  </form>
   <table>
-    <tr><th>Date</th><th>Matricule</th><th>Étudiant</th><th>Classe</th><th>Type</th><th class="num">Frais dus</th></tr>
+    <tr><th>Date</th><th>Matricule</th><th>Étudiant</th><th>Classe</th><th>Type</th><th class="num">Frais dus</th><th>Statut</th><th>Actions</th></tr>
     <c:forEach var="i" items="${inscriptions}">
       <tr>
         <td>${u:datetime(i.dateInscription)}</td>
         <td><c:out value="${i.etudiant.matricule}"/></td>
-        <td><c:out value="${i.etudiant.nomComplet}"/></td>
+        <td><a href="${ctx}/app/etudiant?id=${i.etudiant.id}"><c:out value="${i.etudiant.nomComplet}"/></a></td>
         <td><c:out value="${i.classe.code}"/></td>
         <td>${i.type}</td>
         <td class="num">${u:money(i.fraisTotal)}</td>
+        <td><span class="badge ${i.statut == 'VALIDEE' ? 'ok' : ''}">${i.statut.libelle}</span></td>
+        <td>
+          <c:if test="${i.statut == 'EN_ATTENTE'}">
+            <form method="post" action="${ctx}/scolarite/inscriptions" class="inline">
+              <input type="hidden" name="_csrf" value="${csrfToken}"><input type="hidden" name="id" value="${i.id}">
+              <button class="small" name="action" value="valider" type="submit">Valider</button>
+              <button class="small secondary" name="action" value="annuler" type="submit">Annuler</button>
+            </form>
+          </c:if>
+          <form method="post" action="${ctx}/scolarite/inscriptions" class="inline">
+            <input type="hidden" name="_csrf" value="${csrfToken}"><input type="hidden" name="action" value="changer-classe"><input type="hidden" name="id" value="${i.id}">
+            <select name="classeId" style="min-width:90px">
+              <c:forEach var="c" items="${classes}"><option value="${c.id}" ${c.id == i.classe.id ? 'selected' : ''}><c:out value="${c.code}"/></option></c:forEach>
+            </select>
+            <input name="motif" placeholder="motif" style="min-width:80px;width:100px">
+            <button class="small secondary" type="submit">Changer de classe</button>
+          </form>
+        </td>
       </tr>
     </c:forEach>
   </table>

@@ -12,6 +12,9 @@ public class NoteDTO {
     public Long matiereId;
     public String matiere;
     public String anneeAcademique;
+    /** NORMALE (défaut) ou RATTRAPAGE */
+    public String session;
+    public boolean valide;
     public BigDecimal valeur;
     public String saisiePar;
     public LocalDateTime dateSaisie;
@@ -23,6 +26,8 @@ public class NoteDTO {
         d.matiereId = n.getMatiere().getId();
         d.matiere = n.getMatiere().getCode() + " — " + n.getMatiere().getIntitule();
         d.anneeAcademique = n.getAnneeAcademique();
+        d.session = n.getSession().name();
+        d.valide = n.isValide();
         d.valeur = n.getValeur();
         d.saisiePar = n.getSaisiePar();
         d.dateSaisie = n.getDateSaisie();

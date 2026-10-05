@@ -31,16 +31,17 @@
       <label>Mode <select name="mode"><c:forEach var="m" items="${modes}"><option>${m}</option></c:forEach></select></label>
       <button type="submit">Enregistrer le paiement</button>
     </form>
-    <h2>Historique</h2>
+    <h2>Échéancier et historique (année en cours)</h2>
     <table>
-      <tr><th>Date</th><th>Référence</th><th>Motif</th><th>Mode</th><th class="num">Montant</th><th>Caissier</th><th></th></tr>
-      <c:forEach var="p" items="${historique}">
+      <tr><th>Versement</th><th>Date</th><th>Référence</th><th>Motif</th><th>Mode</th><th class="num">Montant</th><th class="num">Cumul</th><th class="num">Reste à payer</th><th>Caissier</th><th></th></tr>
+      <c:forEach var="v" items="${echeancier}">
         <tr>
-          <td>${u:datetime(p.datePaiement)}</td><td><c:out value="${p.reference}"/></td><td>${p.motif}</td><td>${p.mode}</td>
-          <td class="num">${u:money(p.montant)}</td><td><c:out value="${p.enregistrePar}"/></td>
-          <td><a class="btn small secondary" href="${ctx}/api/paiements/${p.id}/recu">Reçu PDF</a></td>
+          <td>n°${v.paiement.tranche}</td><td>${u:datetime(v.paiement.datePaiement)}</td><td><c:out value="${v.paiement.reference}"/></td><td>${v.paiement.motif}</td><td>${v.paiement.mode}</td>
+          <td class="num">${u:money(v.paiement.montant)}</td><td class="num">${u:money(v.cumul)}</td><td class="num">${u:money(v.reste)}</td><td><c:out value="${v.paiement.enregistrePar}"/></td>
+          <td><a class="btn small secondary" href="${ctx}/api/paiements/${v.paiement.id}/recu">Reçu PDF</a></td>
         </tr>
       </c:forEach>
+      <c:if test="${empty echeancier}"><tr><td colspan="10" class="muted">Aucun versement cette année.</td></tr></c:if>
     </table>
   </div>
 </c:if>

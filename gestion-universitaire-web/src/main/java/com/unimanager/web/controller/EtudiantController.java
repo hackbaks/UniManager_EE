@@ -1,7 +1,11 @@
 package com.unimanager.web.controller;
 
+import com.unimanager.ejb.config.ConfigurationSystem;
+import com.unimanager.ejb.dto.CritereRecherche;
 import com.unimanager.ejb.entity.Etudiant;
+import com.unimanager.ejb.entity.Sexe;
 import com.unimanager.ejb.service.EtudiantService;
+import com.unimanager.ejb.service.ReferentielService;
 import jakarta.inject.Inject;
 import jakarta.servlet.ServletException;
 import jakarta.servlet.annotation.WebServlet;
@@ -10,19 +14,34 @@ import jakarta.servlet.http.HttpServletResponse;
 
 import java.io.IOException;
 
-/** Service Inscription : dossiers étudiants. */
+/** Service Inscription : dossiers étudiants (création, modification, recherche avancée, archivage, validation). */
 @WebServlet("/scolarite/etudiants")
 public class EtudiantController extends BaseController {
     private static final long serialVersionUID = 1L;
 
     @Inject
     private EtudiantService service;
+    @Inject
+    private ReferentielService referentiel;
+    @Inject
+    private ConfigurationSystem config;
 
     @Override
     protected void doGet(HttpServletRequest req, HttpServletResponse resp) throws ServletException, IOException {
-        String q = param(req, "q");
-        req.setAttribute("q", q);
-        req.setAttribute("etudiants", service.rechercher(q));
+        CritereRecherche c = new CritereRecherche();
+        c.setQ(param(req, "q"));
+        c.setFiliereId(longParam(req, "filiereId"));
+        c.setClasseId(longParam(req, "classeId"));
+        c.setAnnee(param(req, "annee"));
+        c.setStatutInscription(enumParam(req, "statutInscription", CritereRecherche.StatutRecherche.class));
+        c.setInclureArchives(param(req, "archives") != null);
+        req.setAttribute("critere", c);
+        req.setAttribute("annee", c.getAnnee() == null ? config.anneeAcademique() : c.getAnnee());
+        req.setAttribute("etudiants", service.rechercher(c));
+        req.setAttribute("filieres", referentiel.filieres());
+        req.setAttribute("classes", referentiel.classes());
+        req.setAttribute("statuts", CritereRecherche.StatutRecherche.values());
+        req.setAttribute("sexes", Sexe.values());
         Long editId = longParam(req, "edit");
         if (editId != null) {
             req.setAttribute("edition", service.trouver(editId));
@@ -40,6 +59,8 @@ public class EtudiantController extends BaseController {
             case "modifier" -> attempt(req, "Dossier modifié", () -> service.modifier(id, lire(req)));
             case "valider" -> attempt(req, "Dossier validé — compte créé et identifiants envoyés par email", () -> service.valider(id));
             case "rejeter" -> attempt(req, "Dossier rejeté", () -> service.rejeter(id));
+            case "archiver" -> attempt(req, "Étudiant archivé", () -> service.archiver(id));
+            case "restaurer" -> attempt(req, "Étudiant restauré", () -> service.restaurer(id));
             case "supprimer" -> attempt(req, "Dossier supprimé", () -> service.supprimer(id));
             default -> flash(req, "error", "Action inconnue");
         }
@@ -52,6 +73,8 @@ public class EtudiantController extends BaseController {
         e.setPrenom(param(req, "prenom"));
         e.setEmail(param(req, "email"));
         e.setTelephone(param(req, "telephone"));
+        e.setAdresse(param(req, "adresse"));
+        e.setSexe(enumParam(req, "sexe", Sexe.class));
         e.setDateNaissance(dateParam(req, "dateNaissance"));
         return e;
     }

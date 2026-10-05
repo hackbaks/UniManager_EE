@@ -13,7 +13,12 @@ public class EncodingFilter implements Filter {
         if (req.getCharacterEncoding() == null) {
             req.setCharacterEncoding("UTF-8");
         }
-        resp.setCharacterEncoding("UTF-8");
+        // pas de charset sur les réponses binaires (photos) ni sur l'API (JAX-RS gère ses types)
+        String path = req instanceof jakarta.servlet.http.HttpServletRequest hr
+                ? hr.getRequestURI().substring(hr.getContextPath().length()) : "";
+        if (!path.startsWith("/api/") && !path.startsWith("/app/photo")) {
+            resp.setCharacterEncoding("UTF-8");
+        }
         chain.doFilter(req, resp);
     }
 }

@@ -21,6 +21,9 @@ public class Enseignant extends BaseEntity {
     @Column(length = 150)
     private String email;
 
+    @Column(length = 30)
+    private String telephone;
+
     @Column(length = 100)
     private String specialite;
 

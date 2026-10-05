@@ -13,6 +13,8 @@ public class PaiementDTO {
     public String matricule;
     public String anneeAcademique;
     public BigDecimal montant;
+    /** numéro du versement (1, 2, 3...) */
+    public int tranche;
     public String motif;
     public String mode;
     public LocalDateTime datePaiement;
@@ -26,6 +28,7 @@ public class PaiementDTO {
         d.matricule = p.getEtudiant().getMatricule();
         d.anneeAcademique = p.getAnneeAcademique();
         d.montant = p.getMontant();
+        d.tranche = p.getTranche();
         d.motif = p.getMotif().name();
         d.mode = p.getMode().name();
         d.datePaiement = p.getDatePaiement();
