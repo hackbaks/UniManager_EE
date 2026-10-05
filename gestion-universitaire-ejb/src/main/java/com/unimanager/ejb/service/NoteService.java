@@ -51,12 +51,96 @@ public class NoteService {
         return matiereDao.findByEnseignant(identite.enseignantCourant().getId());
     }
 
-    /** Étudiants dont l'inscription est validée dans la classe de la matière (année courante). */
+    /**
+     * Étudiants dont l'inscription est validée dans la classe de la matière (année courante).
+     * En session de rattrapage : uniquement ceux qui n'ont pas été « Admis » en session normale.
+     */
     @RolesAllowed(Roles.ENSEIGNANT)
-    public List<Etudiant> etudiantsDeMatiere(Long matiereId) {
+    public List<Etudiant> etudiantsDeMatiere(Long matiereId, SessionNote session) {
         Matiere m = matiereDeLEnseignant(matiereId);
-        return inscriptionDao.findByClasseAnnee(m.getUe().getClasse().getId(), config.anneeAcademique())
-                .stream().map(Inscription::getEtudiant).collect(Collectors.toList());
+        String annee = config.anneeAcademique();
+        return inscriptionDao.findByClasseAnnee(m.getUe().getClasse().getId(), annee)
+                .stream().map(Inscription::getEtudiant)
+                .filter(e -> session != SessionNote.RATTRAPAGE || concerneParRattrapage(e.getId(), annee))
+                .collect(Collectors.toList());
+    }
+
+    /** Concerné par le rattrapage : résultat de la session normale connu et différent de « Admis ». */
+    private boolean concerneParRattrapage(Long etudiantId, String annee) {
+        return bulletinDao.findAnnuel(etudiantId, annee, SessionNote.NORMALE)
+                .map(b -> b.getDecision() != Decision.ADMIS).orElse(false);
+    }
+
+    /** Résultat d'un import Excel : nombre de notes importées ou liste des erreurs (rien n'est importé en cas d'erreur). */
+    @lombok.Value
+    public static class ImportResultat {
+        int importees;
+        List<String> erreurs;
+    }
+
+    /** Classeur modèle à remplir : matricule, nom, note (notes existantes préremplies). */
+    @RolesAllowed(Roles.ENSEIGNANT)
+    public byte[] modeleImport(Long matiereId, SessionNote session) {
+        SessionNote s = session == null ? SessionNote.NORMALE : session;
+        Map<Long, Note> existantes = notesDeMatiere(matiereId, s);
+        List<List<String>> lignes = new java.util.ArrayList<>();
+        for (Etudiant e : etudiantsDeMatiere(matiereId, s)) {
+            Note n = existantes.get(e.getId());
+            lignes.add(List.of(e.getMatricule(), e.getNomComplet(), n == null ? "" : n.getValeur().toPlainString()));
+        }
+        return com.unimanager.ejb.report.TableExport.xlsx("Notes " + s.name(), List.of("Matricule", "Étudiant", "Note"), lignes);
+    }
+
+    /**
+     * Importe un classeur Excel (colonne A : matricule, colonne C ou B : note ; la 1re ligne d'en-tête est ignorée).
+     * Tout est vérifié avant d'enregistrer : en cas d'erreur, aucune note n'est importée.
+     */
+    @RolesAllowed(Roles.ENSEIGNANT)
+    public ImportResultat importerNotes(Long matiereId, SessionNote session, byte[] classeur) {
+        SessionNote s = session == null ? SessionNote.NORMALE : session;
+        Matiere matiere = matiereDeLEnseignant(matiereId);
+        Map<String, Etudiant> parMatricule = new HashMap<>();
+        etudiantsDeMatiere(matiereId, s).forEach(e -> parMatricule.put(e.getMatricule().toUpperCase(), e));
+        List<String> erreurs = new java.util.ArrayList<>();
+        Map<Long, BigDecimal> aImporter = new java.util.LinkedHashMap<>();
+        try (org.apache.poi.ss.usermodel.Workbook wb = new org.apache.poi.xssf.usermodel.XSSFWorkbook(new java.io.ByteArrayInputStream(classeur))) {
+            org.apache.poi.ss.usermodel.Sheet sheet = wb.getSheetAt(0);
+            org.apache.poi.ss.usermodel.DataFormatter fmt = new org.apache.poi.ss.usermodel.DataFormatter();
+            for (int r = 1; r <= sheet.getLastRowNum(); r++) {
+                org.apache.poi.ss.usermodel.Row row = sheet.getRow(r);
+                if (row == null) continue;
+                String matricule = fmt.formatCellValue(row.getCell(0)).trim();
+                String brut = fmt.formatCellValue(row.getCell(row.getLastCellNum() > 2 ? 2 : 1)).trim();
+                if (matricule.isEmpty() && brut.isEmpty()) continue;
+                if (brut.isEmpty()) continue; // note non renseignée : ignorée
+                Etudiant e = parMatricule.get(matricule.toUpperCase());
+                if (e == null) {
+                    erreurs.add("ligne " + (r + 1) + " : matricule « " + matricule + " » inconnu dans cette classe (ou non concerné)");
+                    continue;
+                }
+                try {
+                    BigDecimal v = new BigDecimal(brut.replace(',', '.').replace(" ", ""));
+                    if (v.compareTo(BigDecimal.ZERO) < 0 || v.compareTo(new BigDecimal("20")) > 0) {
+                        erreurs.add("ligne " + (r + 1) + " : note " + brut + " hors de l'intervalle 0-20");
+                    } else if (aImporter.put(e.getId(), v) != null) {
+                        erreurs.add("ligne " + (r + 1) + " : matricule « " + matricule + " » en double");
+                    }
+                } catch (NumberFormatException ex) {
+                    erreurs.add("ligne " + (r + 1) + " : note « " + brut + " » invalide");
+                }
+            }
+        } catch (java.io.IOException | RuntimeException ex) {
+            throw new BusinessException("Fichier illisible : fournissez un classeur Excel .xlsx");
+        }
+        if (aImporter.isEmpty() && erreurs.isEmpty()) {
+            erreurs.add("Aucune note à importer dans le fichier");
+        }
+        if (!erreurs.isEmpty()) {
+            return new ImportResultat(0, erreurs);
+        }
+        int n = saisirLot(matiereId, aImporter, s);
+        audit.log("NOTES_IMPORTEES", "Matiere", matiereId, matiere.getCode() + " " + s.getLibelle() + " : " + n + " note(s) importée(s) depuis Excel");
+        return new ImportResultat(n, List.of());
     }
 
     /** etudiantId -> note déjà saisie pour la matière dans la session (année courante). */
@@ -85,8 +169,13 @@ public class NoteService {
             throw new BusinessException(etudiant.getNomComplet() + " n'appartient pas à la classe de cette matière");
         }
         Long classeId = matiere.getUe().getClasse().getId();
-        if (s == SessionNote.RATTRAPAGE && !bulletinDao.classeValidee(classeId, annee, SessionNote.NORMALE)) {
-            throw new BusinessException("La session de rattrapage s'ouvre après la validation des résultats de la session normale");
+        if (s == SessionNote.RATTRAPAGE) {
+            if (!bulletinDao.classeValidee(classeId, annee, SessionNote.NORMALE)) {
+                throw new BusinessException("La session de rattrapage s'ouvre après la validation des résultats de la session normale");
+            }
+            if (!concerneParRattrapage(etudiantId, annee)) {
+                throw new BusinessException(etudiant.getNomComplet() + " n'est pas concerné(e) par le rattrapage (admis en session normale)");
+            }
         }
         if (bulletinDao.existsPourSession(etudiantId, annee, s)) {
             throw new BusinessException("Résultats " + s.getLibelle().toLowerCase() + " déjà validés pour " + etudiant.getNomComplet() + " : notes verrouillées");

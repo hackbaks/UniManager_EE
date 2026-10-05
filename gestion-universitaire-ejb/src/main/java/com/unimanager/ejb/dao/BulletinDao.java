@@ -51,6 +51,12 @@ public class BulletinDao extends AbstractDao<Bulletin> {
                 .setParameter("a", annee).getResultList();
     }
 
+    public Optional<Bulletin> findAnnuel(Long etudiantId, String annee, SessionNote session) {
+        return first(em.createQuery("SELECT b FROM Bulletin b WHERE b.etudiant.id = :e AND b.anneeAcademique = :a AND b.session = :s "
+                        + "AND b.type = com.unimanager.ejb.entity.TypeBulletin.ANNUEL", Bulletin.class)
+                .setParameter("e", etudiantId).setParameter("a", annee).setParameter("s", session).getResultList());
+    }
+
     public Optional<BulletinPdf> findPdf(Long bulletinId) {
         return first(em.createQuery("SELECT p FROM BulletinPdf p WHERE p.bulletin.id = :b", BulletinPdf.class)
                 .setParameter("b", bulletinId).getResultList());

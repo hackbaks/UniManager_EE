@@ -93,7 +93,8 @@ public class InscriptionController extends BaseController {
                 }
                 case "annuler" -> {
                     Long id = longParam(req, "id");
-                    attempt(req, "Inscription annulée", () -> inscriptions.annuler(id));
+                    String motif = param(req, "motif");
+                    attempt(req, "Inscription annulée", () -> inscriptions.annuler(id, motif));
                 }
                 case "changer-classe" -> {
                     Long id = longParam(req, "id");

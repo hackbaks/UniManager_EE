@@ -45,6 +45,11 @@ public class InscriptionDao extends AbstractDao<Inscription> {
         return map;
     }
 
+    /** Années académiques ayant au moins une inscription, de la plus récente à la plus ancienne. */
+    public List<String> anneesDisponibles() {
+        return em.createQuery("SELECT DISTINCT i.anneeAcademique FROM Inscription i ORDER BY i.anneeAcademique DESC", String.class).getResultList();
+    }
+
     public long countEnAttente(String annee) {
         return em.createQuery("SELECT COUNT(i) FROM Inscription i WHERE i.anneeAcademique = :a "
                         + "AND i.statut = com.unimanager.ejb.entity.StatutInscription.EN_ATTENTE", Long.class)

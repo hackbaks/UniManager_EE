@@ -40,10 +40,18 @@
     <label>Frais de scolarité <input name="fraisScolarite" placeholder="par défaut" inputmode="decimal" style="min-width:110px"></label>
     <button type="submit">Ajouter</button>
   </form>
-  <table><tr><th>Code</th><th>Libellé</th><th>Niveau</th><th>Filière</th><th class="num">Frais inscr.</th><th class="num">Frais scol.</th><th class="num">Effectif</th></tr>
+  <table><tr><th>Code</th><th>Libellé</th><th>Niveau</th><th>Filière</th><th class="num">Frais inscr.</th><th class="num">Frais scol.</th><th class="num">Effectif</th><th>Classe suivante (admis)</th></tr>
     <c:forEach var="c" items="${classes}"><tr><td><c:out value="${c.code}"/></td><td><c:out value="${c.libelle}"/></td><td><c:out value="${c.niveau.code}"/></td><td><c:out value="${c.filiere.code}"/></td>
       <td class="num">${empty c.fraisInscription ? 'défaut' : u:money(c.fraisInscription)}</td><td class="num">${empty c.fraisScolarite ? 'défaut' : u:money(c.fraisScolarite)}</td>
-      <td class="num"><b>${empty effectifs[c.id] ? 0 : effectifs[c.id]}</b></td></tr></c:forEach>
+      <td class="num"><b>${empty effectifs[c.id] ? 0 : effectifs[c.id]}</b></td>
+      <td>
+        <form method="post" action="${ctx}/directeur/referentiel" class="inline">
+          <input type="hidden" name="_csrf" value="${csrfToken}"><input type="hidden" name="action" value="classe-suivante"><input type="hidden" name="classeId" value="${c.id}">
+          <select name="suivanteId" style="min-width:90px"><option value="">fin de cycle</option>
+            <c:forEach var="x" items="${classes}"><c:if test="${x.id != c.id}"><option value="${x.id}" ${c.classeSuivante.id == x.id ? 'selected' : ''}><c:out value="${x.code}"/></option></c:if></c:forEach></select>
+          <button class="small secondary" type="submit">OK</button>
+        </form>
+      </td></tr></c:forEach>
   </table>
   <p class="muted">Effectif = inscriptions validées pour l'année en cours. Les étudiants sont affectés aux classes via « Inscriptions ».</p>
 </div>

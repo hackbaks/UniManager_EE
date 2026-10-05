@@ -29,6 +29,7 @@
         <a href="${ctx}/directeur/referentiel">Filières, UE, matières</a>
         <a href="${ctx}/directeur/enseignants">Enseignants</a>
         <a href="${ctx}/directeur/deliberations">Délibérations</a>
+        <a href="${ctx}/directeur/annee">Clôture d'année</a>
       </c:if>
       <c:if test="${pageContext.request.isUserInRole('ENSEIGNANT')}">
         <a href="${ctx}/enseignant/cours">Mes cours</a>

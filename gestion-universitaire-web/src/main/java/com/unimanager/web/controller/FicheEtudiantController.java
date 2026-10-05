@@ -2,6 +2,7 @@ package com.unimanager.web.controller;
 
 import com.unimanager.ejb.entity.Etudiant;
 import com.unimanager.ejb.service.BulletinService;
+import com.unimanager.ejb.service.DetteService;
 import com.unimanager.ejb.service.InscriptionService;
 import com.unimanager.ejb.service.PaiementService;
 import com.unimanager.ejb.service.EtudiantService;
@@ -29,6 +30,8 @@ public class FicheEtudiantController extends BaseController {
     private PaiementService paiements;
     @Inject
     private BulletinService bulletins;
+    @Inject
+    private DetteService dettes;
 
     @Override
     protected void doGet(HttpServletRequest req, HttpServletResponse resp) throws ServletException, IOException {
@@ -37,6 +40,7 @@ public class FicheEtudiantController extends BaseController {
         req.setAttribute("etudiant", e);
         req.setAttribute("inscriptions", inscriptions.parEtudiant(id));
         req.setAttribute("changements", inscriptions.changementsDeClasse(id));
+        req.setAttribute("dettes", dettes.dettesDe(id));
         req.setAttribute("peutModifier", req.isUserInRole("SCOLARITE"));
         if (req.isUserInRole("COMPTABLE") || req.isUserInRole("DIRECTEUR") || req.isUserInRole("ADMIN")) {
             req.setAttribute("solde", paiements.solde(id));

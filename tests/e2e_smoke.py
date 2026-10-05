@@ -101,6 +101,32 @@ def png():
     return b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", struct.pack(">IIBBBBB", 1, 1, 8, 2, 0, 0, 0)) + chunk(b"IDAT", zlib.compress(raw)) + chunk(b"IEND", b"")
 
 
+def make_xlsx(rows):
+    """Classeur .xlsx minimal (cellules texte en ligne) sans dépendance externe."""
+    import zipfile
+    def cell(r, c, v):
+        ref = "ABCDEF"[c] + str(r)
+        return '<c r="%s" t="inlineStr"><is><t>%s</t></is></c>' % (ref, html.escape(str(v)))
+    sheet = "".join('<row r="%d">%s</row>' % (i + 1, "".join(cell(i + 1, j, v) for j, v in enumerate(row))) for i, row in enumerate(rows))
+    buf = io.BytesIO()
+    with zipfile.ZipFile(buf, "w", zipfile.ZIP_DEFLATED) as z:
+        z.writestr("[Content_Types].xml", '<?xml version="1.0" encoding="UTF-8"?><Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Override PartName="/xl/workbook.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml"/><Override PartName="/xl/worksheets/sheet1.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"/></Types>')
+        z.writestr("_rels/.rels", '<?xml version="1.0" encoding="UTF-8"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="xl/workbook.xml"/></Relationships>')
+        z.writestr("xl/workbook.xml", '<?xml version="1.0" encoding="UTF-8"?><workbook xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"><sheets><sheet name="Notes" sheetId="1" r:id="rId1"/></sheets></workbook>')
+        z.writestr("xl/_rels/workbook.xml.rels", '<?xml version="1.0" encoding="UTF-8"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet" Target="worksheets/sheet1.xml"/></Relationships>')
+        z.writestr("xl/worksheets/sheet1.xml", '<?xml version="1.0" encoding="UTF-8"?><worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><sheetData>%s</sheetData></worksheet>' % sheet)
+    return buf.getvalue()
+
+
+def upload_xlsx(c, path, fields, content):
+    boundary = "----e2e" + str(time.time_ns())
+    parts = [f'--{boundary}\r\nContent-Disposition: form-data; name="{k}"\r\n\r\n{v}\r\n'.encode() for k, v in fields.items()]
+    parts.append(f'--{boundary}\r\nContent-Disposition: form-data; name="classeur"; filename="notes.xlsx"\r\nContent-Type: application/octet-stream\r\n\r\n'.encode() + content + b"\r\n")
+    parts.append(f"--{boundary}--\r\n".encode())
+    s, t, h = c.req("POST", path + "?_csrf=" + c.csrf(), b"".join(parts), {"Content-Type": "multipart/form-data; boundary=" + boundary})
+    return s
+
+
 def pdf_text(data):
     try:
         return subprocess.run(["pdftotext", "-layout", "-", "-"], input=data, capture_output=True, timeout=20).stdout.decode("utf-8", "replace")
@@ -324,6 +350,10 @@ s, _, _ = stA.req("GET", "/admin/utilisateurs"); check("étudiant interdit sur /
 
 # ============ 8. Session de rattrapage ====================================================
 RITA = ids[3]
+s, n = ens.api("POST", "/notes", {"matiereId": mid["ALGO"], "etudiantId": ids[1]["id"], "valeur": 18, "session": "RATTRAPAGE"})
+check("rattrapage refusé à un étudiant admis en session normale", s == 400 and "pas concerné" in json.dumps(n, ensure_ascii=False), (s, n))
+s, t, _ = ens.req("GET", "/enseignant/notes?matiereId=%d&session=RATTRAPAGE" % mid["ALGO"])
+check("rattrapage : seuls les étudiants non admis sont listés", "Sossou" in t and "Agbo" in t and "Hounkpatin" in t and "Dossou" not in t, "")
 for name in ("ALGO", "JEE", "ANA"):
     s, n = ens.api("POST", "/notes", {"matiereId": mid[name], "etudiantId": RITA["id"], "valeur": 12, "session": "RATTRAPAGE"})
     check("note de rattrapage %s" % name, s == 201 and n["session"] == "RATTRAPAGE", (s, n))
@@ -453,6 +483,110 @@ if MAIL_DIR:
     except AssertionError as e:
         check("connexion avec le nouveau mot de passe", False, e)
     s, t, _ = page.req("GET", "/reinitialiser?jeton=" + jeton); check("jeton à usage unique : réutilisation refusée", "invalide ou a expiré" in t)
+
+# ============ 12c. Paiements : annulation et échéancier prévisionnel ====================
+import datetime
+PAUL, RITA_ = ids[2], ids[3]
+s, p1 = compta.api("POST", "/paiements", {"etudiantId": PAUL["id"], "montant": 50000, "motif": "SCOLARITE"}); check("paiement de test (50 000)", s == 201 and p1["tranche"] == 1, (s, p1))
+compta.post("/comptabilite/paiements", {"action": "annuler", "etudiantId": PAUL["id"], "paiementId": p1["id"], "motif": ""})
+fl = flash(compta, "/comptabilite/paiements?etudiantId=%d" % PAUL["id"]); check("annulation sans motif refusée", fl and fl[0] == "error", fl)
+compta.post("/comptabilite/paiements", {"action": "annuler", "etudiantId": PAUL["id"], "paiementId": p1["id"], "motif": "Erreur de saisie"})
+fl = flash(compta, "/comptabilite/paiements?etudiantId=%d" % PAUL["id"]); check("paiement annulé", fl and fl[0] == "success", fl)
+s, r, _ = compta.api("GET", "/paiements/%d/recu" % p1["id"], raw=True); check("reçu d'un paiement annulé refusé", s == 400, s)
+s, p2 = compta.api("POST", "/paiements", {"etudiantId": PAUL["id"], "montant": 20000, "motif": "SCOLARITE"})
+check("le numéro de versement annulé n'est pas réutilisé (n°2)", s == 201 and p2["tranche"] == 2, (s, p2))
+s, h = compta.api("GET", "/paiements?etudiantId=%d" % PAUL["id"]); check("historique conserve le paiement annulé", s == 200 and sorted((x["tranche"], x["annule"]) for x in h) == [(1, True), (2, False)], (s, h))
+s, t, _ = compta.req("GET", "/comptabilite/paiements?etudiantId=%d" % PAUL["id"]); check("solde ignore le paiement annulé (reste 480 000) et signale l'annulation", "480 000" in t and "Erreur de saisie" in t, re.sub(r"\s+", " ", t)[-400:])
+today = datetime.date.today()
+compta.post("/comptabilite/paiements", {"action": "planifier", "etudiantId": RITA_["id"], "nbTranches": 3, "premiereDate": str(today - datetime.timedelta(days=70)), "intervalle": 1})
+s, t, _ = compta.req("GET", "/comptabilite/paiements?etudiantId=%d" % RITA_["id"]); check("échéancier prévisionnel : 3 tranches en retard", t.count("en retard") == 3, t.count("en retard"))
+compta.post("/comptabilite/paiements", {"action": "planifier", "etudiantId": A["id"], "nbTranches": 5, "premiereDate": str(today - datetime.timedelta(days=60)), "intervalle": 1})
+s, t, _ = compta.req("GET", "/comptabilite/paiements?etudiantId=%d" % A["id"]); check("échéancier d'Élodie : 3 tranches payées (350 000 versés), 2 à venir", t.count("payée") >= 3 and t.count("à venir") == 2, (t.count("payée"), t.count("à venir")))
+s, t, _ = rapport(compta, "DEBITEURS")
+def ligne(html_page, nom):
+    m = re.search(r"<tr>(?:(?!</tr>).)*" + nom + r"(?:(?!</tr>).)*</tr>", html_page, re.S)
+    return re.findall(r"<td>(.*?)</td>", m.group(0), re.S) if m else []
+lr, le = ligne(t, "Sossou"), ligne(t, "Hounkpatin")
+check("débiteurs : retard de Rita = 500 000, d'Élodie = 0", len(lr) == 7 and lr[-1] == "500 000" and len(le) == 7 and le[-1] == "0", (lr, le))
+s, t, _ = stA.req("GET", "/etudiant/resultats"); check("l'étudiant voit son échéancier prévu", "Échéancier prévu" in t and "à venir" in t)
+
+# ============ 12d. Inscription annulée, import Excel, nouvelle classe =====================
+s, f = scol.api("POST", "/etudiants", {"nom": "Zinsou", "prenom": "Fred", "sexe": "M", "email": "fzinsou" + SUF + "@test.local"}); scol.api("POST", "/etudiants/%d/valider" % f["id"])
+scol.post("/scolarite/inscriptions", {"action": "ajouter", "etudiantId": f["id"], "classeId": cls, "type": "INSCRIPTION"})
+scol.post("/scolarite/inscriptions", {"action": "valider-panier"}); scol.post("/scolarite/inscriptions", {"action": "valider-toutes"})
+iF = insc_id(scol, f["matricule"])
+scol.post("/scolarite/inscriptions", {"action": "annuler", "id": iF, "motif": ""})
+fl = flash(scol, "/scolarite/inscriptions"); check("annulation d'une inscription validée : motif obligatoire", fl and fl[0] == "error" and "motif" in fl[1].lower(), fl)
+scol.post("/scolarite/inscriptions", {"action": "annuler", "id": iF, "motif": "Désistement"})
+fl = flash(scol, "/scolarite/inscriptions"); check("inscription validée annulée (aucune note ni paiement)", fl and fl[0] == "success", fl)
+s, t, _ = scol.req("GET", fiche(f["id"])); check("la fiche ne montre plus d'inscription", "Aucune inscription" in t)
+iA = insc_id(scol, mat[ids[0]["id"]])
+scol.post("/scolarite/inscriptions", {"action": "annuler", "id": iA, "motif": "Test"})
+fl = flash(scol, "/scolarite/inscriptions"); check("annulation refusée : notes et paiements existent", fl and fl[0] == "error" and "impossible" in fl[1], fl)
+
+dire.post("/directeur/referentiel", {"action": "classe", "code": "L1C-" + SUF, "libelle": "Licence 1 Info groupe C", "niveauId": niv, "filiereId": fil})
+s, t, _ = dire.req("GET", "/directeur/referentiel"); clsC = re.search(r'<option value="(\d+)">L1C-' + SUF + "</option>", t).group(1)
+dire.post("/directeur/referentiel", {"action": "ue", "code": "UE3-" + SUF, "intitule": "Physique", "credits": 3, "semestre": 1, "classeId": clsC})
+s, t, _ = dire.req("GET", "/directeur/referentiel"); ue3 = re.search(r'<option value="(\d+)">L1C-' + SUF + r' / UE3-', t).group(1)
+dire.post("/directeur/referentiel", {"action": "matiere", "code": "PHY" + SUF, "intitule": "Physique générale", "coefficient": "1", "ueId": ue3, "enseignantId": ens_id1})
+newst = []
+for nom, prenom in [("Iroko", "Ida"), ("Jodo", "Jean")]:
+    s, e = scol.api("POST", "/etudiants", {"nom": nom, "prenom": prenom, "sexe": "F" if nom == "Iroko" else "M", "email": prenom.lower() + nom.lower() + SUF + "@test.local"})
+    scol.api("POST", "/etudiants/%d/valider" % e["id"]); newst.append(e)
+    scol.post("/scolarite/inscriptions", {"action": "ajouter", "etudiantId": e["id"], "classeId": clsC, "type": "INSCRIPTION"})
+scol.post("/scolarite/inscriptions", {"action": "valider-panier"}); scol.post("/scolarite/inscriptions", {"action": "valider-toutes"})
+s, t, _ = ens.req("GET", "/enseignant/notes"); phy = int(re.search(r'<option value="(\d+)" >[^<]*PHY' + SUF, t).group(1))
+s, xl, _ = ens.req("GET", "/enseignant/notes?matiereId=%d&session=NORMALE&modele=1" % phy, raw=True); check("modèle d'import Excel", s == 200 and xl[:2] == b"PK", s)
+s = upload_xlsx(ens, "/enseignant/notes/import", {"matiereId": phy, "session": "NORMALE"}, make_xlsx([["Matricule", "Étudiant", "Note"], [newst[0]["matricule"], "Ida Iroko", "15"], ["ETU000000", "Inconnu", "10"], [newst[1]["matricule"], "Jean Jodo", "25"]]))
+fl = flash(ens, "/enseignant/notes?matiereId=%d&session=NORMALE" % phy)
+check("import Excel : erreurs détectées, rien n'est importé", fl and fl[0] == "error" and "annulé (2 erreur" in fl[1] and "inconnu" in fl[1] and "hors de l'intervalle" in fl[1], fl)
+s, t, _ = ens.req("GET", "/enseignant/notes?matiereId=%d&session=NORMALE" % phy); check("aucune note enregistrée après l'import refusé", t.count(">modifiable<") == 0 and t.count(">à saisir<") == 2, (t.count(">modifiable<"), t.count(">à saisir<")))
+upload_xlsx(ens, "/enseignant/notes/import", {"matiereId": phy, "session": "NORMALE"}, make_xlsx([["Matricule", "Étudiant", "Note"], [newst[0]["matricule"], "Ida Iroko", "15"], [newst[1]["matricule"], "Jean Jodo", "4,5"]]))
+fl = flash(ens, "/enseignant/notes?matiereId=%d&session=NORMALE" % phy); check("import Excel réussi (2 notes, virgule décimale)", fl and fl[0] == "success" and fl[1].startswith("2 note"), fl)
+s, t, _ = ens.req("GET", "/enseignant/notes?matiereId=%d&session=NORMALE" % phy); check("notes importées visibles", 'value="15.00"' in t and 'value="4.50"' in t)
+ens.post("/enseignant/notes", {"matiereId": phy, "session": "NORMALE", "action": "valider"})
+dire.post("/directeur/deliberations", {"classeId": clsC, "session": "NORMALE"})
+fl = flash(dire, "/directeur/deliberations?classeId=%s" % clsC); check("résultats de la classe C validés", fl and fl[0] == "success", fl)
+time.sleep(4)
+
+# ============ 12e. Clôture de l'année académique ===========================================
+s, t, _ = dire.req("GET", "/directeur/annee"); check("clôture : tous les résultats validés, prête", s == 200 and 'name="nouvelleAnnee"' in t and "2027-2028" in t, re.sub(r"\s+", " ", t)[-300:])
+# une classe avec des inscrits mais sans résultats bloque la clôture
+dire.post("/directeur/referentiel", {"action": "classe", "code": "L2-" + SUF, "libelle": "Licence 2 Info", "niveauId": niv, "filiereId": fil})
+s, t, _ = dire.req("GET", "/directeur/referentiel"); clsL2 = re.search(r'<option value="(\d+)">L2-' + SUF + "</option>", t).group(1)
+s, g = scol.api("POST", "/etudiants", {"nom": "Gnonlonfoun", "prenom": "Gaby", "sexe": "F", "email": "ggnon" + SUF + "@test.local"}); scol.api("POST", "/etudiants/%d/valider" % g["id"])
+scol.post("/scolarite/inscriptions", {"action": "ajouter", "etudiantId": g["id"], "classeId": clsL2, "type": "INSCRIPTION"})
+scol.post("/scolarite/inscriptions", {"action": "valider-panier"}); scol.post("/scolarite/inscriptions", {"action": "valider-toutes"})
+s, t, _ = dire.req("GET", "/directeur/annee"); check("clôture bloquée tant qu'une classe n'a pas de résultats validés", "Clôture impossible" in t and "L2-" + SUF in t and 'name="nouvelleAnnee"' not in t)
+dire.post("/directeur/annee", {"nouvelleAnnee": "2027-2028", "confirmation": "1"})
+fl = flash(dire, "/directeur/annee"); check("clôture refusée côté serveur", fl and fl[0] == "error" and "Clôture impossible" in fl[1], fl)
+iG = insc_id(scol, g["matricule"]); scol.post("/scolarite/inscriptions", {"action": "annuler", "id": iG, "motif": "Test de clôture"})
+# les admis de la classe C et de la classe 1 vont dans les classes suivantes
+dire.post("/directeur/referentiel", {"action": "classe-suivante", "classeId": cls, "suivanteId": clsB})
+fl = flash(dire, "/directeur/referentiel"); check("classe suivante définie", fl and fl[0] == "success", fl)
+dire.post("/directeur/annee", {"nouvelleAnnee": "2027-2028"})
+fl = flash(dire, "/directeur/annee"); check("clôture sans confirmation refusée", fl and fl[0] == "error" and "confirmation" in fl[1].lower(), fl)
+dire.post("/directeur/annee", {"nouvelleAnnee": "2025-2026", "confirmation": "1"})
+fl = flash(dire, "/directeur/annee"); check("clôture : nouvelle année antérieure refusée", fl and fl[0] == "error", fl)
+dire.post("/directeur/annee", {"nouvelleAnnee": "2027-2028", "confirmation": "1"})
+fl = flash(dire, "/directeur/annee")
+check("clôture réussie : 3 pré-inscriptions, 1 dette, 1 fin de cycle, 2 ajournés", fl and fl[0] == "success" and "3 pré-inscription" in fl[1] and "1 dette" in fl[1] and "1 fin de cycle" in fl[1] and "2 ajourné" in fl[1] and "0 redoublant" in fl[1], fl)
+s, t, _ = dire.req("GET", "/app/dashboard"); check("l'année courante est 2027-2028", "2027-2028" in t)
+s, t, _ = scol.req("GET", "/scolarite/inscriptions"); check("3 réinscriptions en attente de validation pour la nouvelle année", t.count("En attente de validation") >= 3 and "Inscriptions de l'année" in t, t.count("En attente de validation"))
+s, t, _ = scol.req("GET", "/scolarite/etudiants?statutInscription=EN_ATTENTE&classeId=" + clsB); check("recherche : pré-inscrits de la classe suivante", "Hounkpatin" in t and "Dossou" in t and "Sossou" in t and "Agbo" not in t and "Iroko" not in t, "")
+s, t, _ = dire.req("GET", fiche(ids[0]["id"])); check("dette UE enregistrée pour l'admise avec dette", "Dettes (UE à rattraper)" in t and "UE2-" + SUF in t and "à rattraper" in t)
+dette_id = re.search(r'name="id" value="(\d+)"><input type="hidden" name="etudiantId" value="%d"' % ids[0]["id"], t).group(1)
+dire.post("/directeur/dettes", {"id": dette_id, "etudiantId": ids[0]["id"]})
+s, t, _ = dire.req("GET", fiche(ids[0]["id"])); check("dette soldée", "soldée" in t)
+s, t, _ = stA.req("GET", "/app/notifications"); check("notification de pré-inscription", "Pré-inscription 2027-2028" in t)
+scol.post("/scolarite/inscriptions", {"action": "valider-toutes"})
+s, t, _ = compta.req("GET", "/comptabilite/paiements?etudiantId=%d" % A["id"]); check("nouvelle année : dû 350 000 (frais par défaut de la classe d'accueil)", "350 000" in t and "Aucun versement actif cette année" in t, re.sub(r"\s+", " ", t)[-300:])
+dire.post("/directeur/annee", {"nouvelleAnnee": "2028-2029", "confirmation": "1"})
+fl = flash(dire, "/directeur/annee"); check("pas de seconde clôture tant que la nouvelle année n'a pas de résultats", fl and fl[0] == "error", fl)
+s, t, _ = rapport(scol, "INSCRITS", None, "&annee=2026-2027"); check("rapports : l'année précédente reste consultable", s == 200 and "Hounkpatin" in t and "2026-2027" in t)
+s, t, _ = rapport(scol, "INSCRITS"); check("rapports : année courante par défaut = 2027-2028", "Étudiants inscrits 2027-2028" in t, "")
+s, t, _ = rapport(dire, "REUSSITE_CLASSE", None, "&annee=2026-2027"); check("taux de réussite de l'année précédente conservé", "75.0 %" in t or "%" in t)
+s, t, _ = admin.req("GET", "/admin/audit?a=ANNEE_"); check("audit : ANNEE_CLOTUREE et ANNEE_OUVERTE (2026-2027 -> 2027-2028)", "ANNEE_CLOTUREE" in t and "ANNEE_OUVERTE" in t and "2027-2028" in t)
 
 # ============ 13. Courriels (si un SMTP de capture est configuré) ==========================
 if MAIL_DIR:

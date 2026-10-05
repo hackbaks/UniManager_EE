@@ -9,7 +9,6 @@ import jakarta.annotation.security.RolesAllowed;
 import jakarta.ejb.Stateless;
 import jakarta.inject.Inject;
 
-import java.math.BigDecimal;
 import java.time.LocalDateTime;
 import java.util.List;
 
@@ -28,6 +27,8 @@ public class InscriptionService {
     private ClasseDao classeDao;
     @Inject
     private NoteDao noteDao;
+    @Inject
+    private PaiementDao paiementDao;
     @Inject
     private BulletinDao bulletinDao;
     @Inject
@@ -66,7 +67,7 @@ public class InscriptionService {
         i.setClasse(classe);
         i.setAnneeAcademique(annee);
         i.setType(type);
-        i.setFraisTotal(fraisDe(classe));
+        i.setFraisTotal(config.fraisTotal(classe));
         i.setEnregistrePar(identite.login());
         inscriptionDao.save(i);
         audit.log("INSCRIPTION", "Inscription", i.getId(),
@@ -98,15 +99,38 @@ public class InscriptionService {
         return i;
     }
 
-    /** Supprime une inscription encore en attente (erreur de saisie). */
+    /**
+     * Annule une inscription. Une inscription validée n'est annulable (avec un motif) que s'il n'existe encore
+     * ni note, ni résultat, ni paiement pour l'étudiant cette année-là.
+     */
     @RolesAllowed(Roles.SCOLARITE)
-    public void annuler(Long inscriptionId) {
+    public void annuler(Long inscriptionId, String motif) {
         Inscription i = inscriptionDao.require(inscriptionId);
-        if (i.getStatut() != StatutInscription.EN_ATTENTE) {
-            throw new BusinessException("Seule une inscription en attente peut être annulée");
+        Etudiant e = i.getEtudiant();
+        if (i.getStatut() == StatutInscription.VALIDEE) {
+            if (motif == null || motif.isBlank()) {
+                throw new BusinessException("Un motif est obligatoire pour annuler une inscription validée");
+            }
+            String annee = i.getAnneeAcademique();
+            if (noteDao.existePourEtudiantAnnee(e.getId(), annee) || !bulletinDao.findByEtudiantAnnee(e.getId(), annee).isEmpty()) {
+                throw new BusinessException("Annulation impossible : des notes ou résultats existent pour cette année");
+            }
+            if (!paiementDao.findByEtudiantAnneeAsc(e.getId(), annee).isEmpty()) {
+                throw new BusinessException("Annulation impossible : des paiements actifs existent (annulez-les d'abord à la Comptabilité)");
+            }
         }
+        boolean validee = i.getStatut() == StatutInscription.VALIDEE;
         inscriptionDao.remove(i);
-        audit.log("INSCRIPTION_ANNULEE", "Inscription", inscriptionId, i.getEtudiant().getMatricule());
+        if (validee) {
+            // la classe courante redevient celle de la dernière inscription validée restante
+            e.setClasse(inscriptionDao.findByEtudiant(e.getId()).stream()
+                    .filter(x -> !x.getId().equals(i.getId()) && x.getStatut() == StatutInscription.VALIDEE)
+                    .findFirst().map(Inscription::getClasse).orElse(null));
+            config.invalidate("stats.");
+        }
+        audit.logChange("INSCRIPTION_ANNULEE", "Inscription", inscriptionId,
+                "Annulation de l'inscription de " + e.getNomComplet() + " (" + i.getClasse().getCode() + ", " + i.getAnneeAcademique() + ")"
+                        + (motif == null ? "" : " — " + motif), i.getStatut().name(), "annulée");
     }
 
     /** Changement de classe en cours d'année (impossible si des notes existent déjà). */
@@ -132,7 +156,7 @@ public class InscriptionService {
         h.setEffectuePar(identite.login());
         inscriptionDao.saveHistorique(h);
         i.setClasse(nouvelle);
-        i.setFraisTotal(fraisDe(nouvelle));
+        i.setFraisTotal(config.fraisTotal(nouvelle));
         if (i.getStatut() == StatutInscription.VALIDEE) {
             i.getEtudiant().setClasse(nouvelle);
         }
@@ -157,12 +181,5 @@ public class InscriptionService {
     public List<HistoriqueInscription> changementsDeClasse(Long etudiantId) {
         identite.verifierAccesEtudiant(etudiantId);
         return inscriptionDao.historiqueEtudiant(etudiantId);
-    }
-
-    /** Frais de la classe, ou valeurs par défaut des paramètres système. */
-    private BigDecimal fraisDe(Classe c) {
-        BigDecimal ins = c.getFraisInscription() != null ? c.getFraisInscription() : config.fraisInscription();
-        BigDecimal sco = c.getFraisScolarite() != null ? c.getFraisScolarite() : config.fraisScolarite();
-        return ins.add(sco);
     }
 }

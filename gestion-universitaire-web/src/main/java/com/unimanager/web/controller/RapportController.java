@@ -21,6 +21,8 @@ public class RapportController extends BaseController {
     private RapportService service;
     @Inject
     private ReferentielService referentiel;
+    @Inject
+    private com.unimanager.ejb.config.ConfigurationSystem config;
 
     @Override
     protected void doGet(HttpServletRequest req, HttpServletResponse resp) throws ServletException, IOException {
@@ -29,17 +31,24 @@ public class RapportController extends BaseController {
         RapportType type = enumParam(req, "type", RapportType.class);
         Long classeId = longParam(req, "classeId");
         String format = param(req, "format");
+        String annee = param(req, "annee");
+        req.setAttribute("annees", service.anneesDisponibles());
+        if (annee == null) {
+            req.setAttribute("annee", config.anneeAcademique());
+        } else {
+            req.setAttribute("annee", annee);
+        }
         if (type != null) {
             if ("pdf".equals(format)) {
-                download(resp, service.exporterPdf(type, classeId), "application/pdf", "rapport-" + type.name().toLowerCase() + ".pdf");
+                download(resp, service.exporterPdf(type, classeId, annee), "application/pdf", "rapport-" + type.name().toLowerCase() + ".pdf");
                 return;
             }
             if ("xlsx".equals(format)) {
-                download(resp, service.exporterXlsx(type, classeId),
+                download(resp, service.exporterXlsx(type, classeId, annee),
                         "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", "rapport-" + type.name().toLowerCase() + ".xlsx");
                 return;
             }
-            Rapport r = service.generer(type, classeId);
+            Rapport r = service.generer(type, classeId, annee);
             req.setAttribute("rapport", r);
             req.setAttribute("type", type);
             req.setAttribute("classeId", classeId);

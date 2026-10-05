@@ -9,6 +9,9 @@
         <c:forEach var="t" items="${types}"><option value="${t}" ${type == t ? 'selected' : ''}>${t.libelle}</option></c:forEach>
       </select>
     </label>
+    <label>Année académique
+      <select name="annee"><c:forEach var="a" items="${annees}"><option value="${a}" ${annee == a ? 'selected' : ''}>${a}</option></c:forEach></select>
+    </label>
     <label>Classe (si applicable)
       <select name="classeId"><option value="">Toutes</option>
         <c:forEach var="c" items="${classes}"><option value="${c.id}" ${classeId == c.id ? 'selected' : ''}><c:out value="${c.code}"/></option></c:forEach>
@@ -21,8 +24,8 @@
   <div class="card">
     <h2><c:out value="${rapport.titre}"/></h2>
     <p>
-      <a class="btn small" href="${ctx}/rapports/consulter?type=${type}&classeId=${classeId}&format=pdf">Export PDF</a>
-      <a class="btn small secondary" href="${ctx}/rapports/consulter?type=${type}&classeId=${classeId}&format=xlsx">Export Excel</a>
+      <a class="btn small" href="${ctx}/rapports/consulter?type=${type}&classeId=${classeId}&annee=${annee}&format=pdf">Export PDF</a>
+      <a class="btn small secondary" href="${ctx}/rapports/consulter?type=${type}&classeId=${classeId}&annee=${annee}&format=xlsx">Export Excel</a>
     </p>
     <table>
       <tr><c:forEach var="c" items="${rapport.colonnes}"><th><c:out value="${c}"/></th></c:forEach></tr>

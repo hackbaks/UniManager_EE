@@ -15,6 +15,8 @@ public class PaiementDTO {
     public BigDecimal montant;
     /** numéro du versement (1, 2, 3...) */
     public int tranche;
+    public boolean annule;
+    public String motifAnnulation;
     public String motif;
     public String mode;
     public LocalDateTime datePaiement;
@@ -29,6 +31,8 @@ public class PaiementDTO {
         d.anneeAcademique = p.getAnneeAcademique();
         d.montant = p.getMontant();
         d.tranche = p.getTranche();
+        d.annule = p.isAnnule();
+        d.motifAnnulation = p.getMotifAnnulation();
         d.motif = p.getMotif().name();
         d.mode = p.getMode().name();
         d.datePaiement = p.getDatePaiement();

@@ -47,6 +47,11 @@ public class NoteDao extends AbstractDao<Note> {
                 .setParameter("c", classeId).setParameter("a", annee).setParameter("s", session).getSingleResult();
     }
 
+    public boolean existePourEtudiantAnnee(Long etudiantId, String annee) {
+        return em.createQuery("SELECT COUNT(n) FROM Note n WHERE n.etudiant.id = :e AND n.anneeAcademique = :a", Long.class)
+                .setParameter("e", etudiantId).setParameter("a", annee).getSingleResult() > 0;
+    }
+
     public long countByMatiere(Long matiereId) {
         return em.createQuery("SELECT COUNT(n) FROM Note n WHERE n.matiere.id = :m", Long.class)
                 .setParameter("m", matiereId).getSingleResult();

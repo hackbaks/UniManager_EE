@@ -44,6 +44,8 @@ public class PaiementController extends BaseController {
             Etudiant e = etudiants.trouver(etudiantId);
             req.setAttribute("etudiant", e);
             req.setAttribute("echeancier", paiements.echeancier(etudiantId));
+            req.setAttribute("historique", paiements.historique(etudiantId));
+            req.setAttribute("planning", paiements.planning(etudiantId));
             req.setAttribute("solde", paiements.solde(etudiantId));
         }
         req.setAttribute("recents", paiements.recents(15));
@@ -55,6 +57,25 @@ public class PaiementController extends BaseController {
     @Override
     protected void doPost(HttpServletRequest req, HttpServletResponse resp) throws ServletException, IOException {
         Long etudiantId = longParam(req, "etudiantId");
+        String action = param(req, "action");
+        if ("annuler".equals(action) || "planifier".equals(action)) {
+            try {
+                if ("annuler".equals(action)) {
+                    Long paiementId = longParam(req, "paiementId");
+                    String motif = param(req, "motif");
+                    attempt(req, "Paiement annulé", () -> paiements.annuler(paiementId, motif));
+                } else {
+                    int nb = intParam(req, "nbTranches", 0);
+                    int intervalle = intParam(req, "intervalle", 1);
+                    java.time.LocalDate premiere = dateParam(req, "premiereDate");
+                    attempt(req, "Échéancier enregistré", () -> paiements.planifierEcheancier(etudiantId, nb, premiere, intervalle));
+                }
+            } catch (com.unimanager.ejb.exception.BusinessException e) {
+                flash(req, "error", e.getMessage());
+            }
+            redirect(req, resp, "/comptabilite/paiements?etudiantId=" + etudiantId);
+            return;
+        }
         BigDecimal montant;
         try {
             montant = decimalParam(req, "montant");

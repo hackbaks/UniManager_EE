@@ -59,6 +59,23 @@
   </c:if>
 </div>
 
+<c:if test="${not empty dettes}">
+  <div class="card">
+    <h2>Dettes (UE à rattraper)</h2>
+    <table>
+      <tr><th>UE</th><th>Année d'origine</th><th>État</th><th></th></tr>
+      <c:forEach var="d" items="${dettes}">
+        <tr><td><c:out value="${d.ue.code}"/> — <c:out value="${d.ue.intitule}"/></td><td><c:out value="${d.anneeOrigine}"/></td>
+          <td><span class="badge ${d.soldee ? 'ok' : 'ko'}">${d.soldee ? 'soldée' : 'à rattraper'}</span></td>
+          <td><c:if test="${not d.soldee and pageContext.request.isUserInRole('DIRECTEUR')}">
+            <form method="post" action="${ctx}/directeur/dettes" class="inline">
+              <input type="hidden" name="_csrf" value="${csrfToken}"><input type="hidden" name="id" value="${d.id}"><input type="hidden" name="etudiantId" value="${etudiant.id}">
+              <button class="small" type="submit">Solder</button></form></c:if></td></tr>
+      </c:forEach>
+    </table>
+  </div>
+</c:if>
+
 <c:if test="${not empty solde}">
   <div class="card">
     <h2>Situation financière (année en cours)</h2>

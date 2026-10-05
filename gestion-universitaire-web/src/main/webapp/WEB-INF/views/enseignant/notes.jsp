@@ -49,6 +49,14 @@
           </p>
           <p class="muted">Modifiable tant que les notes ne sont pas validées. La validation par l'enseignant précède la délibération du Directeur des Études.<c:if test="${session == 'RATTRAPAGE'}"> La session de rattrapage s'ouvre après la validation des résultats de la session normale ; la meilleure des deux notes est retenue.</c:if></p>
         </form>
+        <h2 style="margin-top:16px">Import Excel</h2>
+        <p><a class="btn small secondary" href="${ctx}/enseignant/notes?matiereId=${matiereId}&session=${session}&modele=1">Télécharger le modèle</a>
+           <span class="muted">Colonnes : Matricule, Étudiant, Note (la 1re ligne est ignorée). Tout est vérifié avant l'import : en cas d'erreur, rien n'est enregistré.</span></p>
+        <form method="post" enctype="multipart/form-data" action="${ctx}/enseignant/notes/import?_csrf=${csrfToken}" class="form-row">
+          <input type="hidden" name="matiereId" value="${matiereId}"><input type="hidden" name="session" value="${session}">
+          <input type="file" name="classeur" accept=".xlsx" required>
+          <button class="secondary" type="submit">Importer</button>
+        </form>
       </c:otherwise>
     </c:choose>
   </div>

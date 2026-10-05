@@ -32,7 +32,12 @@ public class NoteController extends BaseController {
         Long matiereId = longParam(req, "matiereId");
         if (matiereId != null) {
             req.setAttribute("matiereId", matiereId);
-            req.setAttribute("etudiants", service.etudiantsDeMatiere(matiereId));
+            if (param(req, "modele") != null) {
+                download(resp, service.modeleImport(matiereId, session),
+                        "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", "notes-" + session.name().toLowerCase() + ".xlsx");
+                return;
+            }
+            req.setAttribute("etudiants", service.etudiantsDeMatiere(matiereId, session));
             Map<Long, com.unimanager.ejb.entity.Note> notes = service.notesDeMatiere(matiereId, session);
             req.setAttribute("notes", notes);
             req.setAttribute("toutesValidees", !notes.isEmpty() && notes.values().stream().allMatch(com.unimanager.ejb.entity.Note::isValide));

@@ -123,6 +123,13 @@ public class ConfigurationSystem {
         return fraisInscription().add(fraisScolarite());
     }
 
+    /** Frais totaux dus pour une classe : valeurs propres à la classe, sinon valeurs par défaut des paramètres. */
+    public BigDecimal fraisTotal(com.unimanager.ejb.entity.Classe c) {
+        BigDecimal ins = c.getFraisInscription() != null ? c.getFraisInscription() : fraisInscription();
+        BigDecimal sco = c.getFraisScolarite() != null ? c.getFraisScolarite() : fraisScolarite();
+        return ins.add(sco);
+    }
+
     public BigDecimal seuilValidation() {
         return decimal(SEUIL_VALIDATION);
     }
@@ -185,6 +192,20 @@ public class ConfigurationSystem {
         repository.enregistrer(cle, v);
         parametres.put(cle, v);
         audit.logChange("PARAMETRE_MODIFIE", "ParametreSysteme", cle, "Modification du paramètre " + cle, ancienne, v);
+        invalidate("");
+    }
+
+    /** Ouvre une nouvelle année académique (clôture de l'année précédente par le Directeur). */
+    @RolesAllowed({Roles.DIRECTEUR, Roles.ADMIN})
+    @Lock(LockType.WRITE)
+    public void ouvrirAnnee(String nouvelleAnnee) {
+        if (nouvelleAnnee == null || !nouvelleAnnee.matches("\\d{4}-\\d{4}")) {
+            throw new BusinessException("L'année académique doit avoir la forme 2026-2027");
+        }
+        String ancienne = parametres.get(ANNEE_ACADEMIQUE);
+        repository.enregistrer(ANNEE_ACADEMIQUE, nouvelleAnnee);
+        parametres.put(ANNEE_ACADEMIQUE, nouvelleAnnee);
+        audit.logChange("ANNEE_OUVERTE", "ParametreSysteme", ANNEE_ACADEMIQUE, "Ouverture de l'année académique", ancienne, nouvelleAnnee);
         invalidate("");
     }
 

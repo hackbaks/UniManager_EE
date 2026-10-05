@@ -57,9 +57,28 @@
     </c:choose>
   </div>
 
+  <c:if test="${not empty dettes}">
+    <div class="card">
+      <h2>Mes dettes (UE à rattraper)</h2>
+      <table>
+        <c:forEach var="d" items="${dettes}"><tr><td><c:out value="${d.ue.code}"/> — <c:out value="${d.ue.intitule}"/></td><td><c:out value="${d.anneeOrigine}"/></td>
+          <td><span class="badge ${d.soldee ? 'ok' : 'ko'}">${d.soldee ? 'soldée' : 'à rattraper'}</span></td></tr></c:forEach>
+      </table>
+    </div>
+  </c:if>
+
   <div class="card">
     <h2>Situation financière</h2>
     <p>Total dû : <b>${u:money(solde.du)}</b> · Payé : <b>${u:money(solde.paye)}</b> · Reste à payer : <b>${u:money(solde.reste)}</b></p>
+    <c:if test="${not empty planning}">
+      <h2>Échéancier prévu</h2>
+      <table>
+        <tr><th>Tranche</th><th>Date limite</th><th class="num">Montant</th><th>État</th></tr>
+        <c:forEach var="e" items="${planning}"><tr><td>${e.echeance.numero}</td><td>${u:date(e.echeance.dateLimite)}</td><td class="num">${u:money(e.echeance.montant)}</td>
+          <td><span class="badge ${e.statut == 'PAYEE' ? 'ok' : (e.statut == 'EN_RETARD' ? 'ko' : '')}">${e.statut == 'PAYEE' ? 'payée' : (e.statut == 'EN_RETARD' ? 'en retard' : 'à venir')}</span></td></tr></c:forEach>
+      </table>
+      <h2 style="margin-top:14px">Versements</h2>
+    </c:if>
     <table>
       <tr><th>Versement</th><th>Date</th><th>Référence</th><th class="num">Montant</th><th class="num">Reste</th><th></th></tr>
       <c:forEach var="v" items="${echeancier}">

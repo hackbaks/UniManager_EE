@@ -38,11 +38,38 @@
         <tr>
           <td>n°${v.paiement.tranche}</td><td>${u:datetime(v.paiement.datePaiement)}</td><td><c:out value="${v.paiement.reference}"/></td><td>${v.paiement.motif}</td><td>${v.paiement.mode}</td>
           <td class="num">${u:money(v.paiement.montant)}</td><td class="num">${u:money(v.cumul)}</td><td class="num">${u:money(v.reste)}</td><td><c:out value="${v.paiement.enregistrePar}"/></td>
-          <td><a class="btn small secondary" href="${ctx}/api/paiements/${v.paiement.id}/recu">Reçu PDF</a></td>
+          <td><a class="btn small secondary" href="${ctx}/api/paiements/${v.paiement.id}/recu">Reçu PDF</a>
+            <form method="post" action="${ctx}/comptabilite/paiements" class="inline" onsubmit="return confirm('Annuler ce paiement ?')">
+              <input type="hidden" name="_csrf" value="${csrfToken}"><input type="hidden" name="action" value="annuler">
+              <input type="hidden" name="etudiantId" value="${etudiant.id}"><input type="hidden" name="paiementId" value="${v.paiement.id}">
+              <input name="motif" placeholder="motif" required style="min-width:80px;width:110px">
+              <button class="small danger" type="submit">Annuler</button>
+            </form></td>
         </tr>
       </c:forEach>
-      <c:if test="${empty echeancier}"><tr><td colspan="10" class="muted">Aucun versement cette année.</td></tr></c:if>
+      <c:if test="${empty echeancier}"><tr><td colspan="10" class="muted">Aucun versement actif cette année.</td></tr></c:if>
     </table>
+    <c:forEach var="p" items="${historique}"><c:if test="${p.annule}">
+      <p class="muted">⚠ Annulé : <c:out value="${p.reference}"/> (${u:money(p.montant)}) le ${u:datetime(p.dateAnnulation)} par <c:out value="${p.annulePar}"/> — <c:out value="${p.motifAnnulation}"/></p>
+    </c:if></c:forEach>
+
+    <h2 style="margin-top:16px">Échéancier prévisionnel</h2>
+    <form method="post" action="${ctx}/comptabilite/paiements" class="form-row">
+      <input type="hidden" name="_csrf" value="${csrfToken}"><input type="hidden" name="action" value="planifier"><input type="hidden" name="etudiantId" value="${etudiant.id}">
+      <label>Nombre de tranches <input type="number" name="nbTranches" min="1" max="12" value="3" style="min-width:80px"></label>
+      <label>Première échéance <input type="date" name="premiereDate" required></label>
+      <label>Intervalle (mois) <input type="number" name="intervalle" min="1" max="12" value="1" style="min-width:80px"></label>
+      <button class="secondary" type="submit">${empty planning ? 'Planifier' : 'Replanifier'}</button>
+    </form>
+    <c:if test="${not empty planning}">
+      <table>
+        <tr><th>Tranche</th><th>Date limite</th><th class="num">Montant</th><th class="num">Cumul prévu</th><th>État</th></tr>
+        <c:forEach var="e" items="${planning}">
+          <tr><td>${e.echeance.numero}</td><td>${u:date(e.echeance.dateLimite)}</td><td class="num">${u:money(e.echeance.montant)}</td><td class="num">${u:money(e.cumulPrevu)}</td>
+            <td><span class="badge ${e.statut == 'PAYEE' ? 'ok' : (e.statut == 'EN_RETARD' ? 'ko' : '')}">${e.statut == 'PAYEE' ? 'payée' : (e.statut == 'EN_RETARD' ? 'en retard' : 'à venir')}</span></td></tr>
+        </c:forEach>
+      </table>
+    </c:if>
   </div>
 </c:if>
 <div class="card">

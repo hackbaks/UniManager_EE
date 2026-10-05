@@ -39,6 +39,19 @@ public class Paiement extends BaseEntity {
     @Column(nullable = false, length = 20)
     private ModePaiement mode = ModePaiement.ESPECES;
 
+    /** Paiement annulé (écriture conservée pour l'historique, exclue des soldes et recettes). */
+    @Column(nullable = false, columnDefinition = "boolean default false")
+    private boolean annule;
+
+    @Column(name = "motif_annulation", length = 300)
+    private String motifAnnulation;
+
+    @Column(name = "date_annulation")
+    private LocalDateTime dateAnnulation;
+
+    @Column(name = "annule_par", length = 60)
+    private String annulePar;
+
     @Column(name = "date_paiement", nullable = false)
     private LocalDateTime datePaiement = LocalDateTime.now();
 

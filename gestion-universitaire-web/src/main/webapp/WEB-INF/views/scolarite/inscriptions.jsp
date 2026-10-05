@@ -93,6 +93,13 @@
               <button class="small secondary" name="action" value="annuler" type="submit">Annuler</button>
             </form>
           </c:if>
+          <c:if test="${i.statut == 'VALIDEE'}">
+            <form method="post" action="${ctx}/scolarite/inscriptions" class="inline" onsubmit="return confirm('Annuler cette inscription validée ?')">
+              <input type="hidden" name="_csrf" value="${csrfToken}"><input type="hidden" name="id" value="${i.id}"><input type="hidden" name="action" value="annuler">
+              <input name="motif" placeholder="motif (obligatoire)" required style="min-width:100px;width:130px">
+              <button class="small danger" type="submit">Annuler l'inscription</button>
+            </form>
+          </c:if>
           <form method="post" action="${ctx}/scolarite/inscriptions" class="inline">
             <input type="hidden" name="_csrf" value="${csrfToken}"><input type="hidden" name="action" value="changer-classe"><input type="hidden" name="id" value="${i.id}">
             <select name="classeId" style="min-width:90px">

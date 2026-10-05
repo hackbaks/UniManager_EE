@@ -36,6 +36,11 @@ public class ReferentielController extends BaseController {
         try {
             switch (action) {
                 case "filiere" -> attempt(req, "Filière créée", () -> service.creerFiliere(param(req, "code"), param(req, "libelle")));
+                case "classe-suivante" -> {
+                    Long classeId = longParam(req, "classeId");
+                    Long suivanteId = longParam(req, "suivanteId");
+                    attempt(req, "Classe d'accueil des admis enregistrée", () -> service.definirClasseSuivante(classeId, suivanteId));
+                }
                 case "niveau" -> attempt(req, "Niveau créé", () -> service.creerNiveau(param(req, "code"), param(req, "libelle"), intParam(req, "ordre", 1)));
                 case "classe" -> {
                     Long filiereId = longParam(req, "filiereId");

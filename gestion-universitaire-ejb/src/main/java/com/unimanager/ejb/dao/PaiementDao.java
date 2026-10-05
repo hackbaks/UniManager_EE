@@ -21,7 +21,7 @@ public class PaiementDao extends AbstractDao<Paiement> {
     }
 
     public List<Paiement> findByAnnee(String annee) {
-        return em.createQuery("SELECT p FROM Paiement p WHERE p.anneeAcademique = :a ORDER BY p.datePaiement DESC", Paiement.class)
+        return em.createQuery("SELECT p FROM Paiement p WHERE p.anneeAcademique = :a AND p.annule = false ORDER BY p.datePaiement DESC", Paiement.class)
                 .setParameter("a", annee).getResultList();
     }
 
@@ -36,23 +36,25 @@ public class PaiementDao extends AbstractDao<Paiement> {
     }
 
     public List<Paiement> findByEtudiantAnneeAsc(Long etudiantId, String annee) {
-        return em.createQuery("SELECT p FROM Paiement p WHERE p.etudiant.id = :e AND p.anneeAcademique = :a ORDER BY p.tranche, p.id", Paiement.class)
+        return em.createQuery("SELECT p FROM Paiement p WHERE p.etudiant.id = :e AND p.anneeAcademique = :a AND p.annule = false ORDER BY p.tranche, p.id", Paiement.class)
                 .setParameter("e", etudiantId).setParameter("a", annee).getResultList();
     }
 
-    public int countByEtudiantAnnee(Long etudiantId, String annee) {
-        return em.createQuery("SELECT COUNT(p) FROM Paiement p WHERE p.etudiant.id = :e AND p.anneeAcademique = :a", Long.class)
-                .setParameter("e", etudiantId).setParameter("a", annee).getSingleResult().intValue();
+    /** Plus grand numéro de versement attribué (annulés compris, pour ne jamais réutiliser un numéro). */
+    public int maxTranche(Long etudiantId, String annee) {
+        Integer m = em.createQuery("SELECT MAX(p.tranche) FROM Paiement p WHERE p.etudiant.id = :e AND p.anneeAcademique = :a", Integer.class)
+                .setParameter("e", etudiantId).setParameter("a", annee).getSingleResult();
+        return m == null ? 0 : m;
     }
 
     public BigDecimal sumByAnnee(String annee) {
-        BigDecimal r = em.createQuery("SELECT SUM(p.montant) FROM Paiement p WHERE p.anneeAcademique = :a", BigDecimal.class)
+        BigDecimal r = em.createQuery("SELECT SUM(p.montant) FROM Paiement p WHERE p.anneeAcademique = :a AND p.annule = false", BigDecimal.class)
                 .setParameter("a", annee).getSingleResult();
         return r == null ? BigDecimal.ZERO : r;
     }
 
     public BigDecimal sumByEtudiantAnnee(Long etudiantId, String annee) {
-        BigDecimal r = em.createQuery("SELECT SUM(p.montant) FROM Paiement p WHERE p.etudiant.id = :e AND p.anneeAcademique = :a", BigDecimal.class)
+        BigDecimal r = em.createQuery("SELECT SUM(p.montant) FROM Paiement p WHERE p.etudiant.id = :e AND p.anneeAcademique = :a AND p.annule = false", BigDecimal.class)
                 .setParameter("e", etudiantId).setParameter("a", annee).getSingleResult();
         return r == null ? BigDecimal.ZERO : r;
     }

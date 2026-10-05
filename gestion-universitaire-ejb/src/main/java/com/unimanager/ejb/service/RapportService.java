@@ -35,6 +35,8 @@ public class RapportService {
     @Inject
     private BulletinDao bulletinDao;
     @Inject
+    private EcheanceDao echeanceDao;
+    @Inject
     private ConfigurationSystem config;
     @Inject
     private IdentiteService identite;
@@ -46,12 +48,24 @@ public class RapportService {
                 .filter(t -> identite.isCallerInRoleAny(t.getRoles())).collect(Collectors.toList());
     }
 
+    /** Années pour lesquelles des rapports existent (année courante comprise), la plus récente d'abord. */
     @RolesAllowed({Roles.SCOLARITE, Roles.COMPTABLE, Roles.DIRECTEUR, Roles.ADMIN})
-    public Rapport generer(RapportType type, Long classeId) {
+    public List<String> anneesDisponibles() {
+        java.util.TreeSet<String> annees = new java.util.TreeSet<>(Comparator.reverseOrder());
+        annees.addAll(inscriptionDao.anneesDisponibles());
+        annees.add(config.anneeAcademique());
+        return new ArrayList<>(annees);
+    }
+
+    @RolesAllowed({Roles.SCOLARITE, Roles.COMPTABLE, Roles.DIRECTEUR, Roles.ADMIN})
+    public Rapport generer(RapportType type, Long classeId, String anneeDemandee) {
         if (!identite.isCallerInRoleAny(type.getRoles())) {
             throw new AccesRefuseException("Vous n'avez pas accès à ce rapport");
         }
-        String annee = config.anneeAcademique();
+        String annee = anneeDemandee == null || anneeDemandee.isBlank() ? config.anneeAcademique() : anneeDemandee.trim();
+        if (!annee.matches("\\d{4}-\\d{4}")) {
+            throw new com.unimanager.ejb.exception.BusinessException("Année académique invalide : " + annee);
+        }
         return switch (type) {
             case INSCRITS -> inscrits(annee, classeId);
             case NON_INSCRITS -> nonInscrits(annee);
@@ -63,16 +77,15 @@ public class RapportService {
     }
 
     @RolesAllowed({Roles.SCOLARITE, Roles.COMPTABLE, Roles.DIRECTEUR, Roles.ADMIN})
-    public byte[] exporterXlsx(RapportType type, Long classeId) {
-        Rapport r = generer(type, classeId);
+    public byte[] exporterXlsx(RapportType type, Long classeId, String annee) {
+        Rapport r = generer(type, classeId, annee);
         return TableExport.xlsx(r.getTitre(), r.getColonnes(), r.getLignes());
     }
 
     @RolesAllowed({Roles.SCOLARITE, Roles.COMPTABLE, Roles.DIRECTEUR, Roles.ADMIN})
-    public byte[] exporterPdf(RapportType type, Long classeId) {
-        Rapport r = generer(type, classeId);
-        return TableExport.pdf(r.getTitre(), config.get(ConfigurationSystem.UNIVERSITE) + " — année "
-                + config.anneeAcademique() + " — édité le " + LocalDateTime.now().format(DATE), r.getColonnes(), r.getLignes());
+    public byte[] exporterPdf(RapportType type, Long classeId, String annee) {
+        Rapport r = generer(type, classeId, annee);
+        return TableExport.pdf(r.getTitre(), config.get(ConfigurationSystem.UNIVERSITE) + " — édité le " + LocalDateTime.now().format(DATE), r.getColonnes(), r.getLignes());
     }
 
     // ---------- construction des rapports ----------
@@ -105,6 +118,10 @@ public class RapportService {
         for (Paiement p : paiementDao.findByAnnee(annee)) {
             paye.merge(p.getEtudiant().getId(), p.getMontant(), BigDecimal::add);
         }
+        Map<Long, List<EcheancePrevue>> plans = new HashMap<>();
+        for (EcheancePrevue e : echeanceDao.findByAnnee(annee)) {
+            plans.computeIfAbsent(e.getEtudiant().getId(), k -> new ArrayList<>()).add(e);
+        }
         record Ligne(Inscription i, BigDecimal paye, BigDecimal reste) { }
         List<Ligne> debiteurs = new ArrayList<>();
         for (Inscription i : inscriptionDao.findByAnneeValidees(annee)) {
@@ -119,12 +136,13 @@ public class RapportService {
         for (Ligne l : debiteurs) {
             Etudiant e = l.i().getEtudiant();
             lignes.add(List.of(e.getMatricule(), e.getNom() + " " + e.getPrenom(), l.i().getClasse().getCode(),
-                    TableExport.montant(l.i().getFraisTotal()), TableExport.montant(l.paye()), TableExport.montant(l.reste())));
+                    TableExport.montant(l.i().getFraisTotal()), TableExport.montant(l.paye()), TableExport.montant(l.reste()),
+                    TableExport.montant(PaiementService.montantEnRetard(plans.getOrDefault(e.getId(), List.of()), l.paye()))));
             total = total.add(l.reste());
         }
-        lignes.add(List.of("TOTAL", debiteurs.size() + " débiteur(s)", "", "", "", TableExport.montant(total)));
+        lignes.add(List.of("TOTAL", debiteurs.size() + " débiteur(s)", "", "", "", TableExport.montant(total), ""));
         return new Rapport(RapportType.DEBITEURS, "Étudiants débiteurs " + annee + " (" + config.devise() + ")",
-                List.of("Matricule", "Étudiant", "Classe", "Montant dû", "Payé", "Reste à payer"), lignes);
+                List.of("Matricule", "Étudiant", "Classe", "Montant dû", "Payé", "Reste à payer", "Dont en retard"), lignes);
     }
 
     private Rapport reussite(RapportType type, String annee, java.util.function.Function<Bulletin, String> cle, String libelleGroupe) {

@@ -28,6 +28,11 @@ public class Classe extends BaseEntity {
     @JoinColumn(name = "niveau_id", nullable = false)
     private Niveau niveau;
 
+    /** Classe d'accueil des étudiants admis (null : fin de cycle). Utilisée par la clôture d'année. */
+    @ManyToOne
+    @JoinColumn(name = "classe_suivante_id")
+    private Classe classeSuivante;
+
     /** Frais d'inscription propres à la classe ; null = valeur par défaut des paramètres système. */
     @Column(name = "frais_inscription", precision = 12, scale = 2)
     private BigDecimal fraisInscription;

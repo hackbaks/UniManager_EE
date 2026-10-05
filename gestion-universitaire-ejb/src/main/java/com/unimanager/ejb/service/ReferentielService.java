@@ -143,6 +143,20 @@ public class ReferentielService {
         return c;
     }
 
+    /** Définit la classe d'accueil des étudiants admis (null : fin de cycle). */
+    @RolesAllowed(Roles.DIRECTEUR)
+    public void definirClasseSuivante(Long classeId, Long suivanteId) {
+        Classe c = classeDao.require(classeId);
+        Classe suivante = suivanteId == null ? null : classeDao.require(suivanteId);
+        if (suivante != null && suivante.getId().equals(c.getId())) {
+            throw new BusinessException("Une classe ne peut pas être sa propre classe suivante");
+        }
+        String ancienne = c.getClasseSuivante() == null ? "fin de cycle" : c.getClasseSuivante().getCode();
+        c.setClasseSuivante(suivante);
+        audit.logChange("CLASSE_SUIVANTE", "Classe", c.getId(), "Classe d'accueil des admis de " + c.getCode(), ancienne,
+                suivante == null ? "fin de cycle" : suivante.getCode());
+    }
+
     @RolesAllowed(Roles.DIRECTEUR)
     public UE creerUE(String code, String intitule, int credits, int semestre, Long classeId) {
         UE ue = new UE();
